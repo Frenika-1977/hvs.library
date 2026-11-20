@@ -1,0 +1,4 @@
+lib/out/
+lib/out-host/
+*.o
+*.exe

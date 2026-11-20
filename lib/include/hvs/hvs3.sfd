@@ -1,0 +1,54 @@
+==id $Id: hvs3.sfd,v 3.13 2026/11/20 $
+* hvs.library 3 - VideoCore HVS planes for AmigaOS
+==base _HVSBase
+==basetype struct Library *
+==libname hvs.library
+==bias 30
+==public
+==include <exec/types.h>
+==include <utility/tagitem.h>
+==include <hvs/hvs3.h>
+HVSSession *HVS_OpenSession(struct TagItem *tags) (a0)
+==varargs
+HVSSession *HVS_OpenSessionTags(Tag tag, ...) (a0)
+VOID HVS_CloseSession(HVSSession *s) (a0)
+ULONG HVS_GetAttr(APTR object, ULONG attr, ULONG *value) (a0,d0,a1)
+ULONG HVS_SetAttrs(APTR object, struct TagItem *tags) (a0,a1)
+==varargs
+ULONG HVS_SetAttrsTags(APTR object, Tag tag, ...) (a0,a1)
+HVSBuffer *HVS_CreateBuffer(HVSSession *s, ULONG width, ULONG height, struct TagItem *tags) (a0,d0,d1,a1)
+==varargs
+HVSBuffer *HVS_CreateBufferTags(HVSSession *s, ULONG width, ULONG height, Tag tag, ...) (a0,d0,d1,a1)
+VOID HVS_DeleteBuffer(HVSBuffer *b) (a0)
+ULONG HVS_LockBuffer(HVSBuffer *b, struct HVSBufferInfo *info) (a0,a1)
+VOID HVS_UnlockBuffer(HVSBuffer *b) (a0)
+HVSGroup *HVS_CreateGroup(HVSSession *s, struct TagItem *tags) (a0,a1)
+==varargs
+HVSGroup *HVS_CreateGroupTags(HVSSession *s, Tag tag, ...) (a0,a1)
+VOID HVS_DeleteGroup(HVSGroup *g) (a0)
+ULONG HVS_GroupMove(HVSGroup *g, LONG x, LONG y) (a0,d0,d1)
+ULONG HVS_GroupOrder(HVSGroup *g, ULONG how, HVSGroup *relative) (a0,d0,a1)
+ULONG HVS_GroupScale(HVSGroup *g, ULONG sx, ULONG sy, LONG cx, LONG cy) (a0,d0,d1,d2,d3)
+ULONG HVS_GroupShow(HVSGroup *g, BOOL visible) (a0,d0)
+ULONG HVS_GroupAlpha(HVSGroup *g, ULONG alpha) (a0,d0)
+HVSPlane *HVS_CreatePlane(HVSGroup *g, HVSBuffer *b, struct TagItem *tags) (a0,a1,a2)
+==varargs
+HVSPlane *HVS_CreatePlaneTags(HVSGroup *g, HVSBuffer *b, Tag tag, ...) (a0,a1,a2)
+VOID HVS_DeletePlane(HVSPlane *p) (a0)
+ULONG HVS_PlaneMove(HVSPlane *p, LONG x, LONG y) (a0,d0,d1)
+ULONG HVS_PlaneScroll(HVSPlane *p, LONG src_x, LONG src_y) (a0,d0,d1)
+ULONG HVS_PlaneSize(HVSPlane *p, ULONG width, ULONG height) (a0,d0,d1)
+ULONG HVS_PlaneScale(HVSPlane *p, ULONG dest_width, ULONG dest_height) (a0,d0,d1)
+ULONG HVS_PlaneBuffer(HVSPlane *p, HVSBuffer *b) (a0,a1)
+ULONG HVS_PlaneOrder(HVSPlane *p, ULONG how, HVSPlane *relative) (a0,d0,a1)
+ULONG HVS_PlaneShow(HVSPlane *p, BOOL visible) (a0,d0)
+ULONG HVS_PlaneAlpha(HVSPlane *p, ULONG alpha) (a0,d0)
+ULONG HVS_Begin(HVSSession *s) (a0)
+ULONG HVS_Commit(HVSSession *s, ULONG *generation) (a0,a1)
+VOID HVS_Cancel(HVSSession *s) (a0)
+ULONG HVS_WaitGeneration(HVSSession *s, ULONG generation, ULONG event, ULONG timeout_us) (a0,d0,d1,d2)
+ULONG HVS_GetFrame() ()
+ULONG HVS_WaitFrame(ULONG frame) (d0)
+ULONG HVS_SetNotify(HVSSession *s, struct Task *task, ULONG signal_mask, ULONG events) (a0,a1,d0,d1)
+==reserve 8
+==end

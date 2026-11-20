@@ -1,0 +1,522 @@
+TABLE OF CONTENTS
+
+hvs.library/--background--
+hvs.library/HVS_OpenSession
+hvs.library/HVS_CloseSession
+hvs.library/HVS_GetAttr
+hvs.library/HVS_SetAttrs
+hvs.library/HVS_CreateBuffer
+hvs.library/HVS_DeleteBuffer
+hvs.library/HVS_LockBuffer
+hvs.library/HVS_UnlockBuffer
+hvs.library/HVS_CreateGroup
+hvs.library/HVS_DeleteGroup
+hvs.library/HVS_GroupMove
+hvs.library/HVS_GroupOrder
+hvs.library/HVS_GroupScale
+hvs.library/HVS_GroupShow
+hvs.library/HVS_GroupAlpha
+hvs.library/HVS_CreatePlane
+hvs.library/HVS_DeletePlane
+hvs.library/HVS_PlaneMove
+hvs.library/HVS_PlaneScroll
+hvs.library/HVS_PlaneSize
+hvs.library/HVS_PlaneScale
+hvs.library/HVS_PlaneBuffer
+hvs.library/HVS_PlaneOrder
+hvs.library/HVS_PlaneShow
+hvs.library/HVS_PlaneAlpha
+hvs.library/HVS_Begin
+hvs.library/HVS_Commit
+hvs.library/HVS_Cancel
+hvs.library/HVS_WaitGeneration
+hvs.library/HVS_GetFrame
+hvs.library/HVS_WaitFrame
+hvs.library/HVS_SetNotify
+
+hvs.library/--background--                         hvs.library/--background--
+
+   PURPOSE
+	Planes of the VideoCore IV HVS for applications. The HDMI output is
+	composed, bottom to top, of the P96 screen, the OVERLAY channel, the
+	PIP channel and the mouse pointer. An application opens a session on
+	one channel and shows rectangles (planes) of its buffers there.
+
+	VideoCore.card is the only writer of the HVS display list; the
+	library hands it plane records through the card's HVS3 interface
+	(vector -42). Without that card every session fails.
+
+   OBJECTS
+	HVSSession  one per application and channel; closing it frees all.
+	HVSBuffer   pixel memory the HVS can read (Fast RAM, aligned).
+	HVSGroup    planes moved, ordered, scaled, shown, faded together.
+	HVSPlane    a window of a buffer, positioned relative to its group.
+	A buffer may be shown by several planes of the same session.
+
+   SCENE
+	Channel -> groups in Z order -> planes in Z order inside the group.
+	Position on screen = group origin + plane position, then the group
+	zoom around its centre, then clipping to the output. Coordinates are
+	signed 32 bit and may be off screen. Final alpha = plane alpha x group
+	alpha.
+
+   COMMANDS AND TRANSACTIONS
+	Outside a transaction every command is a commit of its own. Between
+	HVS_Begin() and HVS_Commit() commands are staged and checked, then
+	published together in the same frame. A commit over a hardware limit
+	returns HVS_ERR_BUDGET and changes nothing; the transaction stays open.
+
+   GENERATIONS
+	Every commit gets a generation. HVSA_Shown is the last generation on
+	screen, HVSA_Retired the last one the HVS no longer reads. A buffer
+	removed by the commit of generation G may be rewritten once
+	Retired >= G - 1 (HVS_WaitGeneration with HVS_EVF_RETIRED). Deleted
+	buffers are freed by the library at that point, never earlier.
+
+   ERRORS
+	Commands return HVS_OK or an HVS_ERR_* code. Creation functions return
+	NULL; the reason is in HVSA_LastError of the session. Every object is
+	checked: a pointer that is not a live object of the library gives
+	HVS_ERR_OBJECT (or NULL), never a crash.
+
+   CAPABILITIES
+	HVS_GetAttr(NULL, HVSA_Capabilities, &caps). A missing feature
+	answers HVS_ERR_UNSUPPORTED and has its HVS_CAPF_* bit clear.
+
+   EXAMPLE
+	ULONG f = HVS_GetFrame();
+	for (;;) {
+	    f = HVS_WaitFrame(f + 1);
+	    HVS_Begin(s);
+	    HVS_GroupMove(g, x0 + (f - f0) * 3, 300);
+	    HVS_PlaneScroll(p, (f * 4) % 480, 0);
+	    HVS_Commit(s, NULL);
+	}
+	Animate from the frame number, not from a counter of loop passes: a
+	late task then skips a position instead of drifting.
+
+hvs.library/HVS_OpenSession                       hvs.library/HVS_OpenSession
+
+   NAME
+	HVS_OpenSession -- open a session on a channel (V3)
+
+   SYNOPSIS
+	session = HVS_OpenSession(tags)
+	D0                        A0
+	HVSSession *HVS_OpenSession(struct TagItem *);
+	HVSSession *HVS_OpenSessionTags(Tag, ...);
+
+   INPUTS
+	HVSA_Channel (ULONG) - HVS_CHANNEL_OVERLAY (default) or
+	    HVS_CHANNEL_PIP.
+	HVSA_Name (STRPTR) - name for tools, copied.
+	HVSA_SystemSession (BOOL) - the window manager session (3.8): may
+	    use the Z bands other than HVS_BAND_WINDOWS. One at a time.
+
+   RESULT
+	session - or NULL: no card with the HVS3 interface (check
+	    HVS_GetAttr(NULL, HVSA_Capabilities, ...), HVS_ERR_NO_DISPLAY),
+	    no memory, bad tag, or a second system session.
+
+   SEE ALSO
+	HVS_CloseSession()
+
+hvs.library/HVS_CloseSession                     hvs.library/HVS_CloseSession
+
+   NAME
+	HVS_CloseSession -- remove all planes of the session and free it
+
+   SYNOPSIS
+	HVS_CloseSession(session)
+	                 A0
+
+   FUNCTION
+	Removes the session's groups and planes from the screen and deletes
+	its buffers. Buffer memory still read by the HVS is freed later by the
+	library. NULL is accepted.
+
+hvs.library/HVS_GetAttr                               hvs.library/HVS_GetAttr
+
+   NAME
+	HVS_GetAttr -- read one attribute
+
+   SYNOPSIS
+	error = HVS_GetAttr(object, attr, value)
+	D0                  A0      D0    A1
+	ULONG HVS_GetAttr(APTR, ULONG, ULONG *);
+
+   FUNCTION
+	object NULL: library and display attributes (HVSA_Capabilities,
+	HVSA_DisplayWidth/Height, HVSA_RefreshMilliHz, HVSA_Frame,
+	HVSA_FormatSupported (*value = format on input), HVSA_MaxScaleUp/Down,
+	HVSA_BudgetWords/Used/LBM, HVSA_RowLoad, HVSA_RowLoadLimit,
+	HVSA_CardName). Otherwise any attribute of a session, buffer, group or
+	plane marked G in <hvs/hvs3.h>.
+
+   RESULT
+	HVS_OK and *value set, or an error (*value unchanged).
+
+hvs.library/HVS_SetAttrs                             hvs.library/HVS_SetAttrs
+
+   NAME
+	HVS_SetAttrs -- change several attributes in one scene change
+
+   SYNOPSIS
+	error = HVS_SetAttrs(object, tags)
+	D0                   A0      A1
+	ULONG HVS_SetAttrs(APTR, struct TagItem *);
+	ULONG HVS_SetAttrsTags(APTR, Tag, ...);
+
+   FUNCTION
+	Sets the attributes marked S in <hvs/hvs3.h>. All tags are checked
+	together: when one is refused nothing changes. To change the buffer
+	of a plane together with its window or size, use ONE call (HVSA_Buffer
+	with HVSA_SrcX/Y, HVSA_Width/Height, HVSA_DestWidth/Height): separate
+	calls are checked one by one and an intermediate state may be refused.
+
+   RESULT
+	HVS_OK or an error.
+
+hvs.library/HVS_CreateBuffer                     hvs.library/HVS_CreateBuffer
+
+   NAME
+	HVS_CreateBuffer -- allocate pixel memory the HVS can read
+
+   SYNOPSIS
+	buffer = HVS_CreateBuffer(session, width, height, tags)
+	D0                        A0       D0     D1      A1
+
+   INPUTS
+	HVSA_Format - HVS_FMT_ARGB8888 (default), RGBA8888, XRGB8888, I420
+	    (HVS_CAPF_YUV). Others: HVS_ERR_UNSUPPORTED.
+	HVSA_BytesPerRow - 0 = chosen by the library.
+	HVSA_Clear (BOOL) - zero the pixels (default TRUE).
+
+   RESULT
+	buffer or NULL (HVSA_LastError of the session).
+
+   NOTES
+	Use HVS_LockBuffer() for the CPU address and pitch, HVS_GetAttr(buffer,
+	HVSA_BusAddress) for a GPU producer.
+
+hvs.library/HVS_DeleteBuffer                     hvs.library/HVS_DeleteBuffer
+
+   NAME
+	HVS_DeleteBuffer -- delete a buffer (always accepted)
+
+   SYNOPSIS
+	HVS_DeleteBuffer(buffer)
+	                 A0
+
+   FUNCTION
+	Planes showing it show nothing from the next commit. The memory is
+	freed once the HVS no longer reads it.
+
+hvs.library/HVS_LockBuffer                         hvs.library/HVS_LockBuffer
+
+   NAME
+	HVS_LockBuffer -- get the CPU addresses of a buffer for drawing
+
+   SYNOPSIS
+	error = HVS_LockBuffer(buffer, info)
+	D0                     A0      A1
+	ULONG HVS_LockBuffer(HVSBuffer *, struct HVSBufferInfo *);
+
+   FUNCTION
+	Fills info (set info->bi_Size first): format, size, planes (1, or 3
+	for I420), CPU address and pitch of each plane. Locking a buffer on
+	screen is allowed (single buffered drawing).
+
+   NOTES
+	HVS_UnlockBuffer() pushes the data cache of the WHOLE buffer. For a
+	buffer written by the GPU lock it once after creation, keep the
+	addresses and do not lock it in the frame loop.
+
+hvs.library/HVS_UnlockBuffer                     hvs.library/HVS_UnlockBuffer
+
+   NAME
+	HVS_UnlockBuffer -- end CPU drawing, make the pixels visible to the HVS
+
+   SYNOPSIS
+	HVS_UnlockBuffer(buffer)
+	                 A0
+
+hvs.library/HVS_CreateGroup                       hvs.library/HVS_CreateGroup
+
+   NAME
+	HVS_CreateGroup -- create a group of planes
+
+   SYNOPSIS
+	group = HVS_CreateGroup(session, tags)
+	D0                      A0       A1
+
+   INPUTS
+	HVSA_X, HVSA_Y - origin. HVSA_Visible, HVSA_Alpha, HVSA_ScaleX/Y,
+	HVSA_CenterX/Y, HVSA_Order + HVSA_Relative (default FRONT),
+	HVSA_Band (system session only), HVSA_UserData.
+
+   RESULT
+	group or NULL (HVSA_LastError of the session).
+
+hvs.library/HVS_DeleteGroup                       hvs.library/HVS_DeleteGroup
+
+   NAME
+	HVS_DeleteGroup -- delete a group and its planes
+
+   SYNOPSIS
+	HVS_DeleteGroup(group)
+	                A0
+
+hvs.library/HVS_GroupMove                           hvs.library/HVS_GroupMove
+
+   NAME
+	HVS_GroupMove -- move the origin of a group (all its planes)
+
+   SYNOPSIS
+	error = HVS_GroupMove(group, x, y)
+	D0                    A0     D0 D1
+
+hvs.library/HVS_GroupOrder                         hvs.library/HVS_GroupOrder
+
+   NAME
+	HVS_GroupOrder -- change the Z of a group
+
+   SYNOPSIS
+	error = HVS_GroupOrder(group, how, relative)
+	D0                     A0     D0   A1
+
+   FUNCTION
+	how = HVS_ORDER_FRONT, BACK, ABOVE or BELOW relative. Z is one order
+	per channel and band, shared by all sessions on that channel: FRONT
+	puts the group above the groups of other applications too.
+
+hvs.library/HVS_GroupScale                         hvs.library/HVS_GroupScale
+
+   NAME
+	HVS_GroupScale -- zoom a group around a centre (HVS_CAPF_SCALE)
+
+   SYNOPSIS
+	error = HVS_GroupScale(group, sx, sy, cx, cy)
+	D0                     A0     D0  D1  D2  D3
+
+   FUNCTION
+	sx, sy: 16.16 (0x10000 = 1.0). cx, cy: centre relative to the group
+	origin. Positions and sizes of all planes scale together. The ratio
+	of every plane (plane scale x group scale) is checked at commit:
+	outside the hardware range the commit is refused.
+
+hvs.library/HVS_GroupShow                           hvs.library/HVS_GroupShow
+
+   NAME
+	HVS_GroupShow -- show or hide a group
+
+   SYNOPSIS
+	error = HVS_GroupShow(group, visible)
+	D0                    A0     D0
+
+hvs.library/HVS_GroupAlpha                         hvs.library/HVS_GroupAlpha
+
+   NAME
+	HVS_GroupAlpha -- set the alpha of a group (0..255, multiplies planes)
+
+   SYNOPSIS
+	error = HVS_GroupAlpha(group, alpha)
+	D0                     A0     D0
+
+hvs.library/HVS_CreatePlane                       hvs.library/HVS_CreatePlane
+
+   NAME
+	HVS_CreatePlane -- show a window of a buffer in a group
+
+   SYNOPSIS
+	plane = HVS_CreatePlane(group, buffer, tags)
+	D0                      A0     A1      A2
+
+   INPUTS
+	buffer - may be NULL (set later with HVS_PlaneBuffer).
+	HVSA_X, HVSA_Y - position relative to the group.
+	HVSA_SrcX, HVSA_SrcY, HVSA_Width, HVSA_Height - window in the buffer.
+	HVSA_DestWidth, HVSA_DestHeight - size on screen (0 = no scaling).
+	HVSA_Visible, HVSA_Alpha, HVSA_AlphaMode, HVSA_Filter, HVSA_HFlip,
+	HVSA_VFlip, HVSA_Order + HVSA_Relative, HVSA_ColorSpace (I420),
+	HVSA_UserData.
+
+   RESULT
+	plane or NULL (HVSA_LastError of the session).
+
+hvs.library/HVS_DeletePlane                       hvs.library/HVS_DeletePlane
+
+   NAME
+	HVS_DeletePlane -- remove a plane
+
+   SYNOPSIS
+	HVS_DeletePlane(plane)
+	                A0
+
+hvs.library/HVS_PlaneMove                           hvs.library/HVS_PlaneMove
+
+   NAME
+	HVS_PlaneMove -- move a plane inside its group
+
+   SYNOPSIS
+	error = HVS_PlaneMove(plane, x, y)
+	D0                    A0     D0 D1
+
+hvs.library/HVS_PlaneScroll                       hvs.library/HVS_PlaneScroll
+
+   NAME
+	HVS_PlaneScroll -- move the window inside the buffer (no redraw)
+
+   SYNOPSIS
+	error = HVS_PlaneScroll(plane, src_x, src_y)
+	D0                      A0     D0     D1
+
+hvs.library/HVS_PlaneSize                           hvs.library/HVS_PlaneSize
+
+   NAME
+	HVS_PlaneSize -- size of the window on the buffer
+
+   SYNOPSIS
+	error = HVS_PlaneSize(plane, width, height)
+	D0                    A0     D0     D1
+
+hvs.library/HVS_PlaneScale                         hvs.library/HVS_PlaneScale
+
+   NAME
+	HVS_PlaneScale -- size of the plane on screen (HVS_CAPF_SCALE)
+
+   SYNOPSIS
+	error = HVS_PlaneScale(plane, dest_width, dest_height)
+	D0                     A0     D0          D1
+
+   FUNCTION
+	Per axis, screen / source: ARGB 2/3 to 16x; I420 2/3 to 8x, down to
+	1/16 with HVS_CAPF_DOWNSCALE. HVSA_MaxScaleUp/Down give the limits.
+
+hvs.library/HVS_PlaneBuffer                       hvs.library/HVS_PlaneBuffer
+
+   NAME
+	HVS_PlaneBuffer -- show another buffer (double/triple buffering)
+
+   SYNOPSIS
+	error = HVS_PlaneBuffer(plane, buffer)
+	D0                      A0     A1
+
+   NOTES
+	The new buffer is checked against the current window and size of the
+	plane. If those change too, use one HVS_SetAttrs().
+
+hvs.library/HVS_PlaneOrder                         hvs.library/HVS_PlaneOrder
+
+   NAME
+	HVS_PlaneOrder -- Z of a plane inside its group
+
+   SYNOPSIS
+	error = HVS_PlaneOrder(plane, how, relative)
+	D0                     A0     D0   A1
+
+hvs.library/HVS_PlaneShow                           hvs.library/HVS_PlaneShow
+
+   NAME
+	HVS_PlaneShow -- show or hide a plane
+
+   SYNOPSIS
+	error = HVS_PlaneShow(plane, visible)
+	D0                    A0     D0
+
+hvs.library/HVS_PlaneAlpha                         hvs.library/HVS_PlaneAlpha
+
+   NAME
+	HVS_PlaneAlpha -- alpha of a plane, 0..255
+
+   SYNOPSIS
+	error = HVS_PlaneAlpha(plane, alpha)
+	D0                     A0     D0
+
+hvs.library/HVS_Begin                                   hvs.library/HVS_Begin
+
+   NAME
+	HVS_Begin -- open a transaction (may be nested)
+
+   SYNOPSIS
+	error = HVS_Begin(session)
+	D0                A0
+
+hvs.library/HVS_Commit                                 hvs.library/HVS_Commit
+
+   NAME
+	HVS_Commit -- publish the staged changes in one frame
+
+   SYNOPSIS
+	error = HVS_Commit(session, generation)
+	D0                 A0       A1
+
+   RESULT
+	HVS_OK and *generation (if not NULL), or HVS_ERR_BUDGET (records, line
+	buffer memory, row load) with nothing changed and the transaction
+	still open. HVSA_SceneError and HVSA_RowLoad of the session tell
+	before committing what the library would answer.
+
+hvs.library/HVS_Cancel                                 hvs.library/HVS_Cancel
+
+   NAME
+	HVS_Cancel -- drop the staged changes
+
+   SYNOPSIS
+	HVS_Cancel(session)
+	           A0
+
+hvs.library/HVS_WaitGeneration                 hvs.library/HVS_WaitGeneration
+
+   NAME
+	HVS_WaitGeneration -- sleep until a generation is shown or retired
+
+   SYNOPSIS
+	error = HVS_WaitGeneration(session, generation, event, timeout_us)
+	D0                         A0       D0          D1     D2
+
+   FUNCTION
+	event = HVS_EVF_SHOWN or HVS_EVF_RETIRED. Sleeps (timer), does not
+	spin. Other tasks may call the library meanwhile.
+
+   RESULT
+	HVS_OK or HVS_ERR_TIMEOUT.
+
+hvs.library/HVS_GetFrame                             hvs.library/HVS_GetFrame
+
+   NAME
+	HVS_GetFrame -- 32-bit frame counter of the HVS
+
+   SYNOPSIS
+	frame = HVS_GetFrame()
+	D0
+
+   FUNCTION
+	Extended from the hardware counter (DISPSTAT1 bits 17:12); it counts
+	frames even if no task reads it. 0 without a card with HVS3
+	(HVS_WaitFrame() then returns 0 at once as well).
+
+hvs.library/HVS_WaitFrame                           hvs.library/HVS_WaitFrame
+
+   NAME
+	HVS_WaitFrame -- sleep until a frame
+
+   SYNOPSIS
+	frame = HVS_WaitFrame(frame)
+	D0                    D0
+
+   RESULT
+	The frame now (>= the one asked for).
+
+hvs.library/HVS_SetNotify                           hvs.library/HVS_SetNotify
+
+   NAME
+	HVS_SetNotify -- signals on events (NOT IMPLEMENTED in 3.13)
+
+   SYNOPSIS
+	error = HVS_SetNotify(session, task, signal_mask, events)
+	D0                    A0       A1    D0           D1
+
+   RESULT
+	HVS_ERR_UNSUPPORTED (HVS_CAPF_NOTIFY clear). Use HVS_WaitFrame() and
+	HVS_WaitGeneration().
