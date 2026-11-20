@@ -94,6 +94,9 @@ lib/src/    library.c (AmigaOS glue), h3core.c/h (portable core), memory.c, end.
 lib/include hvs/hvs3.h (public header), hvs/hvs3.sfd, clib/ inline/ proto/ (sfdc)
 lib/tests/  host tests (test_h3core.c), record dump for 68k vs host (dump_zoom.c)
 Autodocs/   hvs.doc
+examples/   hvs3test (hardware test: INFO, DEMO, ZOOM, ERRORS, HOLD) and clock (a clock
+            on the OVERLAY channel); build: m68k-amigaos-gcc -Os -m68020 -noixemul
+            -Ilib/include -o Clock examples/clock/hvsclock.c
 ```
 
 ## Building
