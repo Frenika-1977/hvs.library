@@ -88,6 +88,7 @@ memory (`HVSA_Memory`). Their `HVS_CAPF_*` bits are clear.
 ## Layout
 
 ```
+card/       VideoCore.card changes as a patch series on upstream 99455de (see card/README.md)
 core/       card side, shared with VideoCore.card: interface (hvs3_iface.h) and the
             portable card core (hvs3_core.c/h), used here only by the host tests
 lib/src/    library.c (AmigaOS glue), h3core.c/h (portable core), memory.c, end.c
