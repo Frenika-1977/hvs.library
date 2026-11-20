@@ -26,7 +26,7 @@ which validates them and emits them in the list it builds anyway for P96.
 | Version | 3.13 (20.11.2026), 24104 bytes, SHA-256 `8d04e2dd9b6b81d48f432d1f03a8d0cd9a71776fbf24e1e96e1559e0acec10be` |
 | Needs | VideoCore.card with the HVS3 interface (vector -42, interface version 3): see "Card" below |
 | Hardware | VideoCore IV only (Raspberry Pi 3 / Zero 2). VC6 (Pi 4) is not supported: the card returns no interface there and the library answers `HVS_ERR_NO_DISPLAY` |
-| Tested on hardware | Amiga 1200, PiStorm32-lite, Raspberry Pi 3A+, an experimental Emu68 kernel (it should work on the official Emu68 and on every Raspberry Pi 3 as well; not tested there yet), AmigaOS 3.2, HDMI 1920x1080 @ 60 Hz |
+| Tested on hardware | Amiga 1200, PiStorm32-lite, Raspberry Pi 3 Model B (Rev 1.2), an experimental Emu68 kernel (it should work on the official Emu68 and on every Raspberry Pi 3 as well; not tested there yet), AmigaOS 3.2, HDMI 1920x1080 @ 60 Hz |
 | Tested on the host | `make test`: the library core against the real card core (`core/hvs3_core.c`) with a simulated HVS clock, 0 failures |
 
 Applications already using it: a clock, a turntable player (disc rotated by the GPU,

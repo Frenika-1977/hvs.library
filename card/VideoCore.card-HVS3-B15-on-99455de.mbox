@@ -1,4 +1,4 @@
-From 9da516c953e69e2844bdd06c38da7e5ae706a543 Mon Sep 17 00:00:00 2001
+From f220bfd4da9f7f35375e9762e1bf00123317cfd7 Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:06 +0100
 Subject: [PATCH 1/7] SetPanning: switch the display list without spinning on
@@ -17,7 +17,7 @@ if the write lands in the blank or across a frame start. SetPanning()
 still returns once the new list is on screen, detected with the frame
 counter. VC6 is unchanged (not tested).
 
-Tested on Raspberry Pi 3A+, PiStorm32-lite, Amiga 1200, 1920x1080@60.
+Tested on Raspberry Pi 3 Model B (Rev 1.2), PiStorm32-lite, Amiga 1200, 1920x1080@60.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
@@ -196,7 +196,7 @@ index 0c0baff..7b5635e 100644
 2.55.0.windows.5
 
 
-From 6ca314bfae20c32bf87d32c52aa605917ceda05b Mon Sep 17 00:00:00 2001
+From 691a3dafcfa2719fdeafc36d6f7e3683a3e70e29 Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:06 +0100
 Subject: [PATCH 2/7] Keep RAM shadows of the scaling words rewritten in place
@@ -387,7 +387,7 @@ index 7b5635e..1160a54 100644
 2.55.0.windows.5
 
 
-From 3a40da2a6201a971dd225a7eb7e92145065cd76e Mon Sep 17 00:00:00 2001
+From b5f36522c1ec9bab3cf3cc0e87c3fb9fdb5cf1ff Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:07 +0100
 Subject: [PATCH 3/7] HVS3: add the portable card core (display list builder
@@ -973,7 +973,7 @@ index 0000000..b5ef12c
 2.55.0.windows.5
 
 
-From e99d88f293cd607efc3de66763acb4710d6d40ef Mon Sep 17 00:00:00 2001
+From 3577a9aceb1b5de68656325519ca36aa4be47871 Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:07 +0100
 Subject: [PATCH 4/7] HVS3: app channels in the card's own display list (vector
@@ -1693,7 +1693,7 @@ index 1160a54..5d2d282 100644
 2.55.0.windows.5
 
 
-From 1dfeb203834abca0d41b0173feb6e84f43e07677 Mon Sep 17 00:00:00 2001
+From 2033431492548dd634e7024b8cd9f51744995fdd Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:07 +0100
 Subject: [PATCH 5/7] HVS3: capture one frame after the HVS through channel 2
@@ -1907,7 +1907,7 @@ index a47f879..093cfb8 100644
 2.55.0.windows.5
 
 
-From 43c425f7225382adcfc4747df242e4ab9cd12aa7 Mon Sep 17 00:00:00 2001
+From ddc6748e057ef4361f93981ba708a0cd9bd9a60f Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:08 +0100
 Subject: [PATCH 6/7] HVS3: report and clear the HDMI channel status bits
@@ -1967,7 +1967,7 @@ index 093cfb8..2eea107 100644
 2.55.0.windows.5
 
 
-From 33d8cb5e734808c2859e152680e4e91360175786 Mon Sep 17 00:00:00 2001
+From 055c8b1c737b7b01f82fb141307005ebb57714b8 Mon Sep 17 00:00:00 2001
 From: Frenika-1977 <335417989+Frenika-1977@users.noreply.github.com>
 Date: Fri, 20 Nov 2026 17:31:08 +0100
 Subject: [PATCH 7/7] hvs3_iface.h: colour conversion constants as Linux vc4
