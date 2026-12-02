@@ -1,131 +1,86 @@
-# hvs.library 3
+# hvs.library 3.17
 
-Hardware planes of the Raspberry Pi VideoCore IV **HVS** (Hardware Video Scaler) for
-AmigaOS 3 applications on Emu68 / PiStorm, on top of
-[VideoCore.card](https://github.com/michalsc/VideoCore.card) with the HVS3 interface.
+Hardware planes of the Raspberry Pi 3 VideoCore IV Hardware Video Scaler (HVS) for AmigaOS 3 applications running on Emu68/PiStorm. It works **only on Raspberry Pi 3 (VideoCore IV)**. Raspberry Pi 4/CM4 (VideoCore VI), Pi Zero 2 and other boards are not supported.
 
-An application gets rectangles of its own memory composited by the HVS above the
-Workbench and below the mouse pointer: moved, scaled, faded and ordered every frame
-without copying or redrawing pixels, and without touching the P96 screen.
+The library composites, moves, scales, fades and orders application rectangles above the P96 screen. VideoCore.card remains the only writer of the HVS display list: hvs.library submits validated records through the HVS3 interface.
 
-```
-HDMI output = P96 screen (Workbench)
-            + OVERLAY channel  (clocks, players, widgets)
-            + PIP channel      (video)
-            + mouse pointer    (always on top)
-```
+## Requirements
 
-The card stays the **only writer** of the HVS display list. hvs.library never writes
-the HVS SRAM or its registers: it encodes plane records and hands them to the card,
-which validates them and emits them in the list it builds anyway for P96.
+- Raspberry Pi 3 with VideoCore IV.
+- AmigaOS 3 and Emu68/PiStorm.
+- VideoCore.card with the proposed HVS3 changes (PR 2, based on upstream `99455de`). Without them sessions return `HVS_ERR_NO_DISPLAY`.
 
-## Status
+Neither hvs.library nor the proposed VideoCore.card changes contain ARM code. The standalone Emu68 test build below does contain project-specific ARM code; it is test infrastructure, not part of either repository.
 
-| | |
+## Release
+
+| Item | Value |
 |---|---|
-| Version | 3.13 (20.11.2026), 24104 bytes, SHA-256 `8d04e2dd9b6b81d48f432d1f03a8d0cd9a71776fbf24e1e96e1559e0acec10be` |
-| Needs | VideoCore.card with the HVS3 interface (vector -42, interface version 3): see "Card" below |
-| Hardware | VideoCore IV only (Raspberry Pi 3 / Zero 2). VC6 (Pi 4) is not supported: the card returns no interface there and the library answers `HVS_ERR_NO_DISPLAY` |
-| Tested on hardware | Amiga 1200, PiStorm32-lite, Raspberry Pi 3 Model B (Rev 1.2), an experimental Emu68 kernel (it should work on the official Emu68 and on every Raspberry Pi 3 as well; not tested there yet), AmigaOS 3.2, HDMI 1920x1080 @ 60 Hz |
-| Tested on the host | `make test`: the library core against the real card core (`core/hvs3_core.c`) with a simulated HVS clock, 0 failures |
+| Version | 3.17 (28 November 2026) |
+| Binary | 25,508 bytes |
+| SHA-256 | `5ae47ac384e15abf9133e6f024932dbb44c16440cdc044360be4bfa14c10d327` |
+| Card used | B15, 36,600 bytes, SHA-256 `2f9cf15256a0fc7b54be9e33ee0877af5640172379a954cd1978db31fb7b8f0f` |
+| Host tests | PASS, 0 failures |
 
-Applications already using it: a clock, a turntable player (disc rotated by the GPU,
-written straight into hvs.library buffers), a video player (I420 planes, zero copy
-from the VideoCore decoder), 3D tests rendered by the V3D into hvs.library buffers.
+## Hardware tests through 20 November 2026: A1200 + PiStorm32-lite
 
-## Card
-
-hvs.library talks to `LIBS:Picasso96/VideoCore.card` through `HVS3_GetInterface`
-(vector -42). Upstream VideoCore.card does not have it yet: the card side is proposed
-to upstream as a separate pull request (portable core `core/hvs3_core.c`, the same
-file used here by the host tests). Until it is merged, the library opens but every
-session fails with `HVS_ERR_NO_DISPLAY`.
-
-Capabilities the library takes from the card (`HVS3_CAP_*` in `core/hvs3_iface.h`):
-scaled planes, I420 planes, I420 strong downscale (TPZ). The interface also has frame
-capture and HDMI status calls used by tools, not by the library.
-
-## What it does
-
-- Objects created dynamically: sessions, buffers, groups, planes; no fixed tables.
-- **Groups**: a set of planes moved, ordered (Z), scaled around a centre, shown or
-  faded with one command. Plane positions are relative to the group.
-- **Transactions**: `HVS_Begin` ... `HVS_Commit` make any number of changes visible
-  in the same frame. A commit that exceeds a hardware limit is refused as a whole
-  (`HVS_ERR_BUDGET`) and the screen stays as it was.
-- **Free coordinates**: signed 32 bit, also off screen; the library clips (scaled
-  planes too, with the scaler phase corrected) and fully hidden planes cost nothing.
-- **Scrolling** a window inside a large buffer without redrawing (`HVS_PlaneScroll`).
-- **Scaling**: per plane and per group, nearest or polyphase (Mitchell-Netravali).
-- **Formats implemented**: ARGB8888, RGBA8888, XRGB8888, and I420 (BT.601 / BT.709,
-  limited range) when the card has `HVS3_CAP_YUV`. Other formats in the header answer
-  `HVS_ERR_UNSUPPORTED`: ask with `HVSA_FormatSupported`.
-- **Memory safety**: buffers belong to the library and are freed only when the HVS no
-  longer reads them (generation counters from the card), even if the application
-  exits without closing.
-- **Time**: `HVS_GetFrame` reads the HVS frame counter; `HVS_WaitFrame` and
-  `HVS_WaitGeneration` sleep, no busy polling.
-- **Z bands** (3.8): BACKDROP, WINDOWS, BAR, MENUS across both channels, reserved to
-  one system session (a window manager).
-- **GPU producers**: `HVSA_BusAddress` gives the VideoCore bus address of a buffer, so
-  the VPU, QPU, V3D or the video decoder can write into it directly.
-
-## Limits (measured on the hardware above)
-
-| Limit | Value |
+| Field | Result |
 |---|---|
-| Planes | 64 records per channel |
-| Scale per axis, on screen / source | ARGB: 2/3 to 16x. I420: 2/3 to 8x, down to 1/16 with TPZ |
-| Line buffer memory | 32768 words for the app planes of both channels (8 words per source pixel of width of each scaled plane) |
-| Scanout load per screen row | Workbench width + sum of source width x max(1, source rows / screen rows) of the planes on that row must stay <= 7680 (`HVSA_RowLoadLimit`); about 9300 turned the HDMI output black for a moment |
+| Machine | Amiga 1200, PiStorm32-lite, Raspberry Pi 3 Model B Rev 1.2 |
+| Kernel | Emu68 1.1.0-beta.1, modified/non-official build `Emu68-cma-44099093.gz` |
+| Display | AmigaOS 3.2, HDMI 1920x1080 at about 60 Hz |
+| Card/library | VideoCore.card B15; hvs.library through 3.13 for measurements made by 20 November |
+| Results | HVS3 planes, scaling, I420, two clients, mode changes and P96 full-screen programs exercised; 1,800/1,800 lists committed in the two-client run |
+| Limitation | Supply/throttling state and HVS core clock were not recorded. These measurements do not establish safe performance thresholds. |
 
-## Not implemented yet
+## Hardware tests after 20 November 2026: standalone Raspberry Pi 3 (AmigaPi3)
 
-`HVS_SetNotify` (answers `HVS_ERR_UNSUPPORTED`), YUYV, NV12, RGB888, RGB565/555,
-CLUT8, colour controls (brightness, contrast, saturation), importing application
-memory (`HVSA_Memory`). Their `HVS_CAPF_*` bits are clear.
+| Field | Result |
+|---|---|
+| Machine | Bare Raspberry Pi 3 Model B Rev 1.2; no PiStorm or A1200 in this path |
+| Kernel | Project-specific standalone Emu68 build; modified/non-official and containing project-specific ARM code. Exact version and SHA: **MISURE DA INSERIRE** |
+| Card/library | VideoCore.card B15; hvs.library 3.17 |
+| Verified installation | Card SHA-256 `2f9cf152…`; library SHA-256 `5ae47ac3…` |
+| Measured results | Throttled state, CORE clock, raw runs and final before/during/after figures: **MISURE DA INSERIRE** |
+| Limitation | This does not retest the A1200/PiStorm path. Earlier measurements did not record supply state or core clock. |
 
-## Layout
+## Features and limits
 
-```
-card/       VideoCore.card changes as a patch series on upstream 99455de (see card/README.md)
-core/       card side, shared with VideoCore.card: interface (hvs3_iface.h) and the
-            portable card core (hvs3_core.c/h), used here only by the host tests
-lib/src/    library.c (AmigaOS glue), h3core.c/h (portable core), memory.c, end.c
-lib/include hvs/hvs3.h (public header), hvs/hvs3.sfd, clib/ inline/ proto/ (sfdc)
-lib/tests/  host tests (test_h3core.c), record dump for 68k vs host (dump_zoom.c)
-Autodocs/   hvs.doc
-examples/   hvs3test (hardware test: INFO, DEMO, ZOOM, ERRORS, HOLD) and clock (a clock
-            on the OVERLAY channel); build: m68k-amigaos-gcc -Os -m68020 -noixemul
-            -Ilib/include -o Clock examples/clock/hvsclock.c
-```
+Sessions, buffers, groups, transactions, signed/off-screen coordinates, clipping, scrolling, scaling, ARGB/RGBA/XRGB and I420, generation-safe retirement, two channels and Z bands are implemented. `HVS_SetNotify`, YUYV, NV12, RGB888, RGB565/555, CLUT8, colour controls and imported memory are not implemented.
+
+The default row-load limit is 8064 and the scaler-time guard is 85% of the theoretical maximum-clock budget. These are experimental guards, not universal hardware ratings. The maximum-clock calculation does not protect against undervoltage. Existing threshold runs were made without recording `throttled`; publish new thresholds only with raw power and CORE-clock measurements.
 
 ## Building
 
-68k, bebbo's amiga-gcc 6.5 (`m68k-amigaos-gcc`):
-
-```
+```sh
 cd lib
-make                 # Linux / macOS / MSYS: out/hvs.library
-make test            # host tests with HOSTCC (gcc or clang)
+make
+make test
 ```
 
-On Windows without make: `powershell -File lib\build-m68k.ps1 -Gcc <amiga-gcc folder>`.
+On Windows without `make`:
 
-The 3.13 binary above is reproduced byte for byte by these sources with amiga-gcc 6.5.
-**Compiler note:** gcc 6.5 for m68k miscompiled `compose()` in `h3core.c` when
-optimising (every scaled record dropped), so that function is built with
-`optimize("O0")` on the 68k. After a change, compare the output of `tests/dump_zoom.c`
-built for the 68k and run on the Amiga with the host one (`make test` writes
-`out-host/dump_zoom.txt`).
+```powershell
+powershell -File lib\build-m68k.ps1 -Gcc <amiga-gcc-folder>
+```
+
+The sources reproduce the 3.17 binary byte for byte with bebbo gcc 6.5.0b 250215183648. Host tests build the real library core with the portable card core. `compose()` is compiled at `-O0` on m68k because that compiler miscompiled it when optimized.
+
+## Sources and references
+
+Some hardware-facing parts were written after studying the Linux vc4 driver as hardware documentation. No Linux code was copied.
+
+| This project | Linux vc4 reference | Use |
+|---|---|---|
+| `lib/src/h3core.c`, `lib/src/h3core.h` | `drivers/gpu/drm/vc4/vc4_plane.c` (`vc4_plane_calc_load`) | Scaler-work model and per-row cycle accounting |
+| `core/hvs3_core.c`, `core/hvs3_iface.h`, `lib/src/h3core.c` | `drivers/gpu/drm/vc4/vc4_plane.c` | I420 record layout, scaling modes, unity rules and line-buffer sizing |
+| `core/hvs3_iface.h` | `drivers/gpu/drm/vc4/vc4_regs.h` | HVS fields and BT.601/BT.709 CSC word layout |
+| proposed `VideoCore.card/src/hvs3_card.c` | `drivers/gpu/drm/vc4/vc4_txp.c`, `vc4_regs.h` | TXP capture path and channel/status register interpretation |
+
+The Linux driver was used as hardware documentation; no code was copied. Sessions, groups, transactions, generations, Z bands, list rings, queues and shadows were designed for this project.
+
+Claude (Anthropic) and Codex (OpenAI) were used during design, implementation, testing and documentation. Results labelled as hardware measurements were produced on the listed hardware; AI tools did not perform those physical measurements.
 
 ## License
 
-Mozilla Public License 2.0, see `LICENSE` (the licence of Emu68). The files in `core/`
-are also proposed for VideoCore.card under the same licence.
-
-## AI disclosure
-
-Claude (Anthropic) and earlier Codex (OpenAI) were used to design and write this code,
-its tests and this documentation. Every hardware result above was measured on the
-author's machine.
+Mozilla Public License 2.0. See `LICENSE`. Project source files carry the MPL-2.0 notice.

@@ -1,22 +1,19 @@
 # Changelog
 
-All versions tested on an Amiga 1200 + PiStorm32-lite + Raspberry Pi 3 unless noted.
-
-- **3.13** (20.11.2026) I420 colour conversion words as Linux vc4 (BT.709 had the
-  coefficients in the wrong fields: pictures orange-brown; BT.601 Cr->R 409/256).
-- **3.12** (19.11.2026) per-row scanout limit back to 7680 (artefacts and HDMI off
-  were seen at ~8017 under the 3.11 limit).
-- **3.11** (19.11.2026) `HVSA_RowLoad` / `HVSA_SceneError` on a session: the load and
-  the error of the scene the next commit would publish.
-- **3.10** (19.11.2026) `HVS_CAPF_PIP` set (the PIP channel worked since 3.0).
-- **3.9** (19.11.2026) scanout load per screen row checked at commit (`HVS_CAPF_ROWLOAD`).
-- **3.8** (18.11.2026) Z bands for a window manager (`HVSA_Band`, `HVSA_SystemSession`).
-- **3.7** (18.11.2026) I420 planes down to 1/16 with the card's TPZ (`HVS_CAPF_DOWNSCALE`).
-- **3.6** (17.11.2026) I420 buffers and planes, `HVSA_ColorSpace`.
-- **3.5** (17.11.2026) expunge frees the buffers already retired (the library no longer
-  stays in memory after the last close).
-- **3.4** (17.11.2026) `HVSA_BusAddress` for GPU producers.
-- **3.3** (17.11.2026) zoom fixes; `compose()` built at -O0 on the 68k (gcc 6.5).
-- **3.1** (17.11.2026) plane and group scaling (needs scaled records in the card).
-- **3.0** (17.11.2026) first version: sessions, buffers, groups, planes, transactions,
-  generations, free coordinates, frame counter.
+- **3.17** (28.11.2026) Fixed recovery after a refused outer commit; environment limits are reread for each session; the maximum CORE clock is used for the cycle budget.
+- **3.16** (28.11.2026) Default row-load limit 8064 and scaler-time guard 85%; environment overrides added.
+- **3.15** (28.11.2026) Added row-cycle attributes, CORE-clock based scaler-work checking and optional 4 KiB-aligned buffers.
+- **3.14** (21.11.2026) Added the optional-accelerator path and `ENV:HVS_OFF`.
+- **3.13** (20.11.2026) Corrected I420 colour-conversion words and BT.709 field placement.
+- **3.12** (19.11.2026) Restored the conservative per-row scanout limit.
+- **3.11** (19.11.2026) Added staged scene load/error attributes.
+- **3.10** (19.11.2026) Exposed the working PIP capability.
+- **3.9** (19.11.2026) Added per-row scanout-load checks.
+- **3.8** (18.11.2026) Added cross-channel Z bands.
+- **3.7** (18.11.2026) Added I420 downscaling with TPZ.
+- **3.6** (17.11.2026) Added I420 buffers and colour-space selection.
+- **3.5** (17.11.2026) Fixed expunge of retired buffers.
+- **3.4** (17.11.2026) Added `HVSA_BusAddress`.
+- **3.3** (17.11.2026) Fixed zoom and worked around the m68k compiler optimization bug.
+- **3.1** (17.11.2026) Added plane and group scaling.
+- **3.0** (17.11.2026) First release.

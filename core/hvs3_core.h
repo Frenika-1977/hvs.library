@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* HVS3 card core: portable logic of the card side (no AmigaOS calls).
  * Channel copies and validation (C2, C4), second list allocator in SRAM
  * 0x400-0xFFF (C6), deferred retirement R1 (C5), generations.

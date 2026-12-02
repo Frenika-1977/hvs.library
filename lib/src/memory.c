@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* Freestanding primitives: struct copies in the core compile to these. */
 #include <stddef.h>
 __attribute__((optimize("no-tree-loop-distribute-patterns")))

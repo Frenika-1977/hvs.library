@@ -149,7 +149,7 @@ hvs.library/HVS_GetAttr                               hvs.library/HVS_GetAttr
 	object NULL: library and display attributes (HVSA_Capabilities,
 	HVSA_DisplayWidth/Height, HVSA_RefreshMilliHz, HVSA_Frame,
 	HVSA_FormatSupported (*value = format on input), HVSA_MaxScaleUp/Down,
-	HVSA_BudgetWords/Used/LBM, HVSA_RowLoad, HVSA_RowLoadLimit,
+	HVSA_BudgetWords/Used/LBM, HVSA_RowLoad, HVSA_RowLoadLimit, HVSA_RowCycles, HVSA_RowCycleLimit,
 	HVSA_CardName). Otherwise any attribute of a session, buffer, group or
 	plane marked G in <hvs/hvs3.h>.
 
@@ -191,6 +191,7 @@ hvs.library/HVS_CreateBuffer                     hvs.library/HVS_CreateBuffer
 	    (HVS_CAPF_YUV). Others: HVS_ERR_UNSUPPORTED.
 	HVSA_BytesPerRow - 0 = chosen by the library.
 	HVSA_Clear (BOOL) - zero the pixels (default TRUE).
+	HVSA_PageAligned (BOOL) - allocate complete 4 KiB-aligned pages (default FALSE).
 
    RESULT
 	buffer or NULL (HVSA_LastError of the session).
@@ -511,7 +512,7 @@ hvs.library/HVS_WaitFrame                           hvs.library/HVS_WaitFrame
 hvs.library/HVS_SetNotify                           hvs.library/HVS_SetNotify
 
    NAME
-	HVS_SetNotify -- signals on events (NOT IMPLEMENTED in 3.13)
+	HVS_SetNotify -- signals on events (NOT IMPLEMENTED in 3.17)
 
    SYNOPSIS
 	error = HVS_SetNotify(session, task, signal_mask, events)

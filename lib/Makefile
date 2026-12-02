@@ -1,3 +1,5 @@
+* This Source Code Form is subject to the Mozilla Public License, v. 2.0.
+* If a copy was not distributed with this file, see LICENSE.
 # hvs.library 3 - build with bebbo's amiga-gcc (m68k-amigaos-gcc 6.5) and host tests.
 #   make            -> out/hvs.library
 #   make test       -> host tests (any C99 compiler, HOSTCC)

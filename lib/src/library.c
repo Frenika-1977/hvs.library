@@ -1,9 +1,13 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* hvs.library 3.0 - AmigaOS glue around the portable core (h3core.c).
  * One SignalSemaphore serialises every call; waits (HVS_WaitFrame,
  * HVS_WaitGeneration) release it while they sleep. The card (VideoCore.card
  * with HVS3, vector -42 version 3) is looked up when a session is opened.
  * Pure 68k code: talks only to the card and reads two hardware registers
  * (HVS DISPSTAT1 frame counter, system timer) like the card itself does. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #include <exec/types.h>
 #include <exec/libraries.h>
 #include <exec/resident.h>
@@ -14,12 +18,15 @@
 #include <exec/io.h>
 #include <devices/timer.h>
 #include <proto/exec.h>
+#include <dos/dos.h>
+#include <dos/var.h>
+#include <proto/dos.h>
 #include <stdint.h>
 #include "h3core.h"
 #include "../../core/hvs3_iface.h"
 
 #define LIB_VERSION   3
-#define LIB_REVISION  13
+#define LIB_REVISION  17
 #define CARD_NAME     "VideoCore.card"
 
 #define DISPSTAT1 (*(volatile ULONG *)0xf2400058)
@@ -38,7 +45,7 @@ struct HVSBase {
 int __attribute__((no_reorder)) _start(void) { return -1; }
 extern const char hvs_end;
 static const char name[] = "hvs.library";
-static const char ident[] = "$VER: hvs.library 3.13 (20.11.2026) HVS3 zoom bus I420 TPZ bands rowload staged limit7680 csc709";
+static const char ident[] = "$VER: hvs.library 3.17 (28.11.2026) HVS3 zoom bus I420 TPZ bands rowload rowcycles staged limit8064 cycles85 maxclock csc709 optional";
 
 static ULONG le32(ULONG v) { return __builtin_bswap32(v); }
 
@@ -53,11 +60,14 @@ static void pf_free(void *x, void *p)
 static void *pf_pix_alloc(void *x, uint32_t bytes, uint32_t *bus)
 {
     struct HVSBase *b = x; struct ExecBase *SysBase = b->exec;
-    UBYTE *raw = AllocVec(bytes + 64u + 4u, MEMF_FAST | MEMF_PUBLIC | MEMF_CLEAR), *p;
-    ULONG length = bytes;
+    ULONG align = (bytes & H3_PIX_PAGE) ? 4096u : 64u;   /* 3.15: HVSA_PageAligned */
+    UBYTE *raw, *p;
+    ULONG length;
     APTR phys;
-    if (!raw) return 0;
-    p = (UBYTE *)(((ULONG)raw + 4u + 63u) & ~63uL);
+    bytes &= ~H3_PIX_PAGE;
+    length = bytes;
+    if (!(raw = AllocVec(bytes + align + 4u, MEMF_FAST | MEMF_PUBLIC | MEMF_CLEAR))) return 0;
+    p = (UBYTE *)(((ULONG)raw + 4u + align - 1u) & ~(align - 1u));
     ((UBYTE **)p)[-1] = raw;
     phys = CachePreDMA(p, &length, DMA_ReadFromRAM);
     if (!phys || length < bytes || ((ULONG)phys & 63u) || (ULONG)phys >= 0x3e000000u ||
@@ -72,7 +82,7 @@ static void *pf_pix_alloc(void *x, uint32_t bytes, uint32_t *bus)
 static void pf_pix_free(void *x, void *pixels, uint32_t bytes)
 {
     struct HVSBase *b = x; struct ExecBase *SysBase = b->exec;
-    ULONG length = bytes;
+    ULONG length = bytes & ~H3_PIX_PAGE;
     CachePostDMA(pixels, &length, DMA_ReadFromRAM);
     FreeVec(((UBYTE **)pixels)[-1]);
 }
@@ -131,12 +141,77 @@ static void measure_period(struct HVSBase *b)
     if (t1 > 5000u && t1 < 50000u) b->core.period_us = t1;
 }
 
+/* 3.14: the VideoCore is an optional accelerator: ENV:HVS_OFF set = behave as if there
+ * were no HVS card (the apps take their P96 path; for tests on the Pi). Read only from a process (GetVar is a DOS
+ * call) and only while not attached: once attached the library stays attached. */
+static int hvs_off(struct ExecBase *SysBase)
+{
+    struct Library *DOSBase;
+    struct Task *me = FindTask(NULL);
+    char v[4];
+    int off;
+    if (me->tc_Node.ln_Type != NT_PROCESS) return 0;
+    if (!(DOSBase = OpenLibrary((CONST_STRPTR)"dos.library", 36))) return 0;
+    off = GetVar((CONST_STRPTR)"HVS_OFF", (STRPTR)v, sizeof v, GVF_GLOBAL_ONLY) >= 0;
+    CloseLibrary(DOSBase);
+    return off;
+}
+
+/* 3.15 (28.11): HVS core clock from the firmware, clock 4 = CORE, read only. 0 = unknown (no mailbox.resource, no
+ * answer): then the scaler work is measured, not checked.
+ * 3.17: the MAXIMUM rate (tag 0x00030004), no longer the measured one (0x00030047): at idle the firmware may keep the CORE
+ * at its minimum (250 MHz on the Pi 3), and a limit taken from that refused a measured complex scene (black picture,
+ * 28.11 evening); under HVS load the CORE runs at its maximum (400 MHz measured during play). */
+/* mailbox.resource MB_RawCommand (LVO -6, a0 = command), without the SDK header */
+static void mb_raw(APTR base, ULONG *cmd)
+{
+    register APTR a6 __asm__("a6") = base;
+    register ULONG *a0 __asm__("a0") = cmd;
+    __asm__ volatile("jsr -6(%%a6)" : "+r"(a0) : "r"(a6) : "d0", "d1", "a1", "cc", "memory");
+}
+static ULONG core_clock(struct ExecBase *SysBase)
+{
+    APTR MailboxBase = OpenResource((CONST_STRPTR)"mailbox.resource");
+    ULONG raw[12], *q = (ULONG *)(((ULONG)raw + 15u) & ~15u);
+    if (!MailboxBase || ((struct Library *)MailboxBase)->lib_Version < 1) return 0;
+    q[0] = 8 * 4; q[1] = 0; q[2] = 0x00030004u; q[3] = 8; q[4] = 0; q[5] = 4; q[6] = 0; q[7] = 0;
+    mb_raw(MailboxBase, q);
+    if (q[0] == 0xffffffffu || q[1] != 0x80000000u || !(q[4] & 0x80000000u) || q[5] != 4) return 0;
+    return q[6] >= 100000000u && q[6] <= 1000000000u ? q[6] : 0;   /* plausible: 100 MHz .. 1 GHz */
+}
+/* 3.15/3.16: a number from ENV (process only), or dflt when absent or outside lo..hi */
+static ULONG env_num(struct ExecBase *SysBase, CONST_STRPTR var, ULONG dflt, ULONG lo, ULONG hi)
+{
+    struct Library *DOSBase;
+    struct Task *me = FindTask(NULL);
+    char v[12];
+    ULONG n = 0;
+    LONG len, k;
+    if (me->tc_Node.ln_Type != NT_PROCESS) return dflt;
+    if (!(DOSBase = OpenLibrary((CONST_STRPTR)"dos.library", 36))) return dflt;
+    len = GetVar(var, (STRPTR)v, sizeof v, GVF_GLOBAL_ONLY);
+    CloseLibrary(DOSBase);
+    for (k = 0; k < len && v[k] >= '0' && v[k] <= '9'; ++k) n = n * 10u + (ULONG)(v[k] - '0');
+    return (len > 0 && k > 0 && n >= lo && n <= hi) ? n : dflt;
+}
+
+/* 3.17: read the two limits from ENV again (process only; from a task the values stay as they are) */
+static void env_limits(struct HVSBase *b)
+{
+    struct ExecBase *SysBase = b->exec;
+    if (FindTask(NULL)->tc_Node.ln_Type != NT_PROCESS) return;
+    /* 3.15: ENV:HVS_CYCLE_PCT = % of the scaler time a row may use; 3.16: ENV:HVS_ROW_LIMIT = read limit */
+    b->core.cyc_pct = env_num(SysBase, (CONST_STRPTR)"HVS_CYCLE_PCT", H3_CYCLE_PCT, 50u, 150u);
+    b->core.row_limit = env_num(SysBase, (CONST_STRPTR)"HVS_ROW_LIMIT", H3_ROW_LIMIT, 4000u, 9300u);
+}
+
 /* lock held */
 static void attach(struct HVSBase *b)
 {
     struct ExecBase *SysBase = b->exec;
     const HVS3CardIface *i;
     if (b->iface) return;
+    if (hvs_off(SysBase)) return;
     if (!b->card && !(b->card = OpenLibrary((CONST_STRPTR)CARD_NAME, 0))) return;
     if (b->card->lib_NegSize < 42) return;
     if (!(i = card_iface(b->card)) || i->version != HVS3_IFACE_VERSION || i->size < 20u) return;
@@ -148,6 +223,7 @@ static void attach(struct HVSBase *b)
     b->core.yuv = b->core.scaled && (i->caps & HVS3_CAP_YUV);           /* card B10: I420 */
     b->core.tpz = b->core.yuv && (i->caps & HVS3_CAP_TPZ);              /* card B13: I420 down to 1/16 */
     measure_period(b);
+    b->core.core_hz = core_clock(SysBase);                              /* 3.15; 3.17 maximum rate */
 }
 
 /* --------------------------------------------------------- library base --- */
@@ -217,6 +293,7 @@ static HVSSession *f_OpenSession(struct TagItem *tags __asm__("a0"), struct HVSB
     struct ExecBase *SysBase = b->exec;
     ObtainSemaphore(&b->lock);
     attach(b);
+    if (b->iface) env_limits(b);                                        /* 3.17: at every session, not only once */
     h3_reap(&b->core);
     R(HVSSession *, h3_open_session(&b->core, tags, &e));
 }
@@ -229,6 +306,10 @@ static ULONG f_GetAttr(APTR o __asm__("a0"), ULONG attr __asm__("d0"), ULONG *v 
     uint32_t val = v ? (uint32_t)*v : 0, e;
     LOCK;
     attach(b);
+    /* 3.14 (regola 10): without the HVS card the library still answers what it can do: nothing (caps 0, ok), so an
+     * app can test "HVS_GetAttr(NULL, HVSA_Capabilities) == 0 && caps" and take its P96 path; other global attributes
+     * still answer HVS_ERR_NO_DISPLAY */
+    if (!o && !b->iface && attr == HVSA_Capabilities) { if (v) *v = 0; R(ULONG, 0); }
     e = (o || b->iface) ? h3_get_attr(&b->core, o, attr, &val) : HVS_ERR_NO_DISPLAY;
     if (v && !e) *v = val;
     R(ULONG, e);

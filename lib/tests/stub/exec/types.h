@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* host stub of exec/types.h for the hvs.library 3 core tests */
 #ifndef EXEC_TYPES_H
 #define EXEC_TYPES_H

@@ -1,4 +1,6 @@
-==id $Id: hvs3.sfd,v 3.13 2026/11/20 $
+* This Source Code Form is subject to the Mozilla Public License, v. 2.0.
+* If a copy was not distributed with this file, see LICENSE.
+==id $Id: hvs3.sfd,v 3.10 2026/11/19 $
 * hvs.library 3 - VideoCore HVS planes for AmigaOS
 ==base _HVSBase
 ==basetype struct Library *

@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* hvs.library 3 - portable core. See h3core.h, API-HVS3.md.
  * Scene model: every attribute has a published state (cur) and a staged one
  * (nxt). Commands change nxt; a commit composes the channel from the nxt
@@ -5,6 +7,8 @@
  * hands the records to the card and, if accepted, makes nxt the new cur. A
  * command outside a transaction is an implicit Begin/Commit; if it fails the
  * staged change is dropped and the scene is unchanged. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #include "h3core.h"
 
 #define TAG_DONE_   0u
@@ -84,6 +88,7 @@ void h3_init(H3Lib *L, const H3Platform *pf)
     L->pf = *pf;
     L->period_us = 16683u;
     L->row_limit = H3_ROW_LIMIT;
+    L->cyc_pct = H3_CYCLE_PCT;                            /* 3.16: 85 % (h3core.h) */
 }
 
 int h3_idle(const H3Lib *L) { return !L->sessions && !L->graveyard; }
@@ -114,7 +119,7 @@ static int buffer_free_now(H3Lib *L, struct HVSBuffer *b, uint32_t retired)
 {
     if (!b->deleted || b->locked || b->in_list || buffer_used(L, b)) return 0;
     if (b->drop_gen && retired + 1u < b->drop_gen) return 0;
-    L->pf.pix_free(L->pf.ctx, b->pixels, b->bytes + 64u);
+    L->pf.pix_free(L->pf.ctx, b->pixels, b->alloc);
     L->pf.free(L->pf.ctx, b);
     return 1;
 }
@@ -200,12 +205,37 @@ static uint32_t row_load(const H3Lib *L, uint32_t base)
     }
     return base + best;
 }
-static void load_add(H3Lib *L, int64_t y0, int64_t y1, uint32_t sw, uint32_t sh, uint32_t dh)
+/* 3.15: the same walk for the scaler work (quarter cycles, see h3core.h) */
+static uint32_t row_cycles(const H3Lib *L, uint32_t base)
+{
+    uint32_t i, j, best = 0;
+    for (i = 0; i < L->ld_n; ++i) {
+        uint32_t y = L->ld_y0[i], sum = 0;
+        for (j = 0; j < L->ld_n; ++j) if (L->ld_y0[j] <= y && y < L->ld_y1[j]) sum += L->ld_q[j];
+        if (sum > best) best = sum;
+    }
+    return base + best;
+}
+/* 3.15: quarter cycles the scaler has for one screen row, x pct/100; 0 = unknown clock (no check).
+ * 64-bit arithmetic: bebbo gcc 6.5 -Os has miscompiled 64-bit code before (cn_isqrt of Cadstiglia), so -O0 on the 68k. */
+#if defined(__m68k__) || defined(__mc68000__)
+__attribute__((noinline, optimize("O0")))
+#endif
+static uint32_t cycle_limit(const H3Lib *L, uint32_t oh)
+{
+    uint32_t vt = oh + oh / 24u;
+    uint64_t q;
+    if (!L->core_hz || !L->period_us || !vt || !L->cyc_pct) return 0;
+    q = (uint64_t)L->core_hz * L->period_us / 1000000u * 4u / vt;
+    return (uint32_t)(q * L->cyc_pct / 100u);
+}
+static void load_add(H3Lib *L, int64_t y0, int64_t y1, uint32_t sw, uint32_t sh, uint32_t dh, uint32_t q)
 {
     uint32_t n = L->ld_n;
     if (n >= H3_CHANNELS * H3_MAX_RECORDS) return;
     L->ld_y0[n] = (uint32_t)y0; L->ld_y1[n] = (uint32_t)y1;
     L->ld_c[n] = sh > dh && dh ? (uint32_t)(((uint64_t)sw * sh + dh - 1u) / dh) : sw;
+    L->ld_q[n] = q;
     L->ld_n = n + 1u;
 }
 
@@ -213,7 +243,7 @@ static void load_add(H3Lib *L, int64_t y0, int64_t y1, uint32_t sw, uint32_t sh,
 static int ratio_ok(uint64_t dst, uint64_t src) { return dst * 3u >= src * 2u && dst <= src * 16u; }
 
 /* m68k gcc 6.5 (bebbo) miscompiles this function at -O1/-O2/-Os: on the 68k
- * every scaled record was dropped (zoom tests K/L, 17.11.2026: 0 records at -O1+,
+ * every scaled record was dropped (zoom tests, 17.11.2026: 0 records at -O1+,
  * correct at -O0, same source correct on the PC). Keep it unoptimised until
  * the compiler bug is isolated; it runs once per commit. */
 #if defined(__m68k__) || defined(__mc68000__)
@@ -293,7 +323,7 @@ static uint32_t compose(H3Lib *L, const struct HVSSession *staged, uint32_t ow, 
                 r[16] = b->csc ? HVS3_CSC2_709 : HVS3_CSC2_601;
                 r[24] = pa->filter == HVS_FILTER_NEAREST ? 1u : 0u;
                 words += HVS3_YUV_WORDS;
-                load_add(L, vy0, vy1, sw, sh, dh);
+                load_add(L, vy0, vy1, sw, sh, dh, 3u * dw);              /* 3.15: luma scaled (2) + chroma (1); Linux counts 6, but 3 full-screen I420 ran fine on the Pi (L8 K=3, 19.11) */
             } else if (W == (int64_t)pa->w && H == (int64_t)pa->h) {        /* 1:1: unity record */
                 uint32_t sx = (uint32_t)pa->src_x + (uint32_t)(vx0 - X0), sy = (uint32_t)pa->src_y + (uint32_t)(vy0 - Y0);
                 if (words - base + 7u > H3_MAX_RECORDS * 7u) { *err = HVS_ERR_BUDGET; return 0; }
@@ -306,7 +336,7 @@ static uint32_t compose(H3Lib *L, const struct HVSSession *staged, uint32_t ow, 
                 r[5] = 0;
                 r[6] = b->pitch;
                 words += 7u;
-                load_add(L, vy0, vy1, (uint32_t)(vx1 - vx0), 1u, 1u);
+                load_add(L, vy0, vy1, (uint32_t)(vx1 - vx0), 1u, 1u, (uint32_t)(vx1 - vx0));   /* 3.15: unity */
             } else {                                                 /* scaled record (card B7) */
                 uint64_t fx, fy;
                 uint32_t sxo, syo, sw, sh, dw = (uint32_t)(vx1 - vx0), dh = (uint32_t)(vy1 - vy0), k;
@@ -339,13 +369,16 @@ static uint32_t compose(H3Lib *L, const struct HVSSession *staged, uint32_t ow, 
                 r[7] = b->pitch;
                 r[12] = pa->filter == HVS_FILTER_NEAREST ? 1u : 0u;
                 words += HVS3_SCALED_WORDS;
-                load_add(L, vy0, vy1, sw, sh, dh);
+                load_add(L, vy0, vy1, sw, sh, dh, 2u * dw);              /* 3.15: scaled */
             }
         }
     }
     if (!part) { L->split = words; lbm0 = lbm; }
     L->row_load = row_load(L, ow);                                /* 3.9: Workbench = output width */
     if (L->row_limit && L->row_load > L->row_limit) { *err = HVS_ERR_BUDGET; return 0; }
+    L->row_cycles_q = row_cycles(L, 2u * ow + 2u * 64u);          /* 3.15: Workbench scaled + pointer */
+    L->cyc_limit_q = cycle_limit(L, oh);
+    if (L->cyc_limit_q && L->row_cycles_q > L->cyc_limit_q) { *err = HVS_ERR_BUDGET; return 0; }
     L->compose_lbm = lbm;
     L->part_lbm[0] = lbm0; L->part_lbm[1] = lbm - lbm0;
     return words;
@@ -622,7 +655,7 @@ HVSBuffer *h3_create_buffer(HVSSession *s, uint32_t w, uint32_t h, const struct 
     H3Lib *L = s->lib;
     struct HVSBuffer *b;
     const struct TagItem *t, *it = tags;
-    uint32_t fmt = HVS_FMT_ARGB8888, pitch = 0, user = 0, bus = 0, csc = 0, cpitch = 0, bytes;
+    uint32_t fmt = HVS_FMT_ARGB8888, pitch = 0, user = 0, bus = 0, csc = 0, cpitch = 0, bytes, alloc, page = 0;
     uint8_t *px;
     while ((t = next_tag(&it)) != 0) {
         switch (t->ti_Tag) {
@@ -631,6 +664,7 @@ HVSBuffer *h3_create_buffer(HVSSession *s, uint32_t w, uint32_t h, const struct 
         case HVSA_Clear: break;                       /* always cleared */
         case HVSA_UserData: user = (uint32_t)t->ti_Data; break;
         case HVSA_ColorSpace: csc = (uint32_t)t->ti_Data == 1u; break;
+        case HVSA_PageAligned: page = t->ti_Data != 0; break;           /* 3.15 */
         case HVSA_Memory: case HVSA_MemorySize: s->last_error = HVS_ERR_UNSUPPORTED; return 0;
         case HVSA_Palette: s->last_error = HVS_ERR_FORMAT; return 0;
         default: s->last_error = HVS_ERR_ARGUMENT; return 0;
@@ -651,13 +685,14 @@ HVSBuffer *h3_create_buffer(HVSSession *s, uint32_t w, uint32_t h, const struct 
         bytes = pitch * h;
     }
     if (!(b = L->pf.alloc(L->pf.ctx, sizeof(*b)))) { s->last_error = HVS_ERR_MEMORY; return 0; }
-    if (!(px = L->pf.pix_alloc(L->pf.ctx, bytes + 64u, &bus))) {
+    alloc = page ? (((bytes + 64u + 4095u) & ~4095u) | H3_PIX_PAGE) : bytes + 64u;   /* 3.15 */
+    if (!(px = L->pf.pix_alloc(L->pf.ctx, alloc, &bus))) {
         L->pf.free(L->pf.ctx, b); s->last_error = HVS_ERR_MEMORY; return 0;
     }
     b->cpitch = cpitch; b->csc = csc;
     b->uoff = pitch * h; b->voff = b->uoff + cpitch * ((h + 1u) / 2u);
     b->session = s; b->format = fmt; b->w = w; b->h = h; b->pitch = pitch; b->bytes = bytes;
-    b->pixels = px; b->bus = bus; b->user = user;
+    b->pixels = px; b->bus = bus; b->user = user; b->alloc = alloc;
     b->next = s->buffers; s->buffers = b;
     return b;
 }
@@ -883,7 +918,18 @@ uint32_t h3_plane_order(HVSPlane *p, uint32_t how, HVSPlane *rel)
 }
 
 /* -------------------------------------------------------- transactions --- */
-uint32_t h3_begin(HVSSession *s) { if (s->depth == 0xffffu) return HVS_ERR_STATE; ++s->depth; return HVS_OK; }
+/* 3.17: a refused commit leaves its transaction open (API rule 4), so before 3.17 the
+ * next frame's Begin NESTED inside it and every following Commit only closed that nested level: "OK" with the old
+ * generation, nothing published, for ever (no error). Now the first Begin after a refused commit continues the open
+ * transaction instead of nesting, so the frame's Commit is an outermost commit again: published, or refused with an
+ * error. An application that retries HVS_Commit without a new Begin works as before. */
+uint32_t h3_begin(HVSSession *s)
+{
+    if (s->failed && s->depth == 1u) { s->failed = 0; return HVS_OK; }    /* continue the refused transaction */
+    if (s->depth == 0xffffu) return HVS_ERR_STATE;
+    ++s->depth;
+    return HVS_OK;
+}
 
 uint32_t h3_commit(HVSSession *s, uint32_t *generation)
 {
@@ -892,14 +938,15 @@ uint32_t h3_commit(HVSSession *s, uint32_t *generation)
     if (--s->depth) { if (generation) *generation = s->last_gen; return HVS_OK; }   /* nested */
     if (!s->dirty) { if (generation) *generation = s->last_gen; return HVS_OK; }
     e = publish(s);
-    if (e) { ++s->depth; s->last_error = e; return e; }    /* transaction stays open (API 4) */
+    if (e) { ++s->depth; s->failed = 1; s->last_error = e; return e; }    /* transaction stays open (API 4) */
+    s->failed = 0;
     settle(s, 1);
     if (generation) *generation = s->last_gen;
     h3_reap(s->lib);
     return HVS_OK;
 }
 
-void h3_cancel(HVSSession *s) { s->depth = 0; settle(s, 0); h3_reap(s->lib); }
+void h3_cancel(HVSSession *s) { s->depth = 0; s->failed = 0; settle(s, 0); h3_reap(s->lib); }
 
 /* --------------------------------------------------------------- time --- */
 uint32_t h3_frame(H3Lib *L)
@@ -976,10 +1023,12 @@ uint32_t h3_get_attr(H3Lib *L, void *o, uint32_t attr, uint32_t *v)
         case HVSA_Capabilities: *v = HVS_CAPF_GROUPS | HVS_CAPF_ORDER | HVS_CAPF_CLIP | HVS_CAPF_TRANSACTIONS |
                                      HVS_CAPF_FRAME | HVS_CAPF_ALPHA_MODES | (L->scaled ? HVS_CAPF_SCALE : 0u) |
                                      (L->yuv ? HVS_CAPF_YUV : 0u) | (L->tpz ? HVS_CAPF_DOWNSCALE : 0u) |
-                                     HVS_CAPF_BANDS | HVS_CAPF_ROWLOAD |
+                                     HVS_CAPF_BANDS | HVS_CAPF_ROWLOAD | HVS_CAPF_ROWCYCLES |
                                      HVS_CAPF_PIP; return HVS_OK;   /* 3.10: PIP works since 3.0, the bit was never set */
         case HVSA_RowLoad: { uint32_t e; (void)compose(L, 0, w, h, &e); *v = L->row_load; return HVS_OK; }
         case HVSA_RowLoadLimit: *v = L->row_limit; return HVS_OK;
+        case HVSA_RowCycles: { uint32_t e; (void)compose(L, 0, w, h, &e); *v = L->row_cycles_q; return HVS_OK; }
+        case HVSA_RowCycleLimit: *v = cycle_limit(L, h); return HVS_OK;
         case HVSA_DisplayWidth: *v = w; return HVS_OK;
         case HVSA_DisplayHeight: *v = h; return HVS_OK;
         case HVSA_RefreshMilliHz: *v = L->period_us ? 1000000000u / L->period_us : 0; return HVS_OK;

@@ -1,4 +1,8 @@
-/* Prints the records hvs.library 3.2 builds for the HVS3Test ZOOM scene (zoom test K). */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
+/* Prints the records hvs.library builds for the HVS3Test ZOOM scene. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +30,7 @@ int main(void)
     pf.alloc = s_alloc; pf.free = s_free; pf.pix_alloc = s_pix; pf.pix_free = s_pfree; pf.flush = s_flush;
     pf.set_channel = s_set; pf.status = s_status; pf.dispstat = s_ds; pf.usec = s_us;
     h3_init(&L, &pf); L.scaled = 1;
+    L.core_hz = 400000000u;                                   /* 3.15: exercise the scaler-cycle check (64-bit limit) */
     {
         HVSSession *s = h3_open_session(&L, 0, &e);
         HVSBuffer *bg = h3_create_buffer(s, 320, 200, 0), *chk = h3_create_buffer(s, 64, 64, 0);
@@ -47,7 +52,7 @@ int main(void)
             h3_group_move(gz, -500 + (int32_t)((n * 4u) % (1920u + 1000u)), 250);
             h3_group_scale(gz, sc, sc, 160, 100);
             e = h3_commit(s, 0);
-            printf("frame %u scale %05x commit %u words %u load %u\n", n, sc, e, lastn[0], (unsigned)L.row_load);
+            printf("frame %u scale %05x commit %u words %u load %u cyc %u lim %u\n", n, sc, e, lastn[0], (unsigned)L.row_load, (unsigned)L.row_cycles_q, (unsigned)L.cyc_limit_q);
             for (i = 0; i < lastn[0]; i += (last[0][i] >> 24) & 0x3fu) {
                 uint32_t *r = &last[0][i], k, nw = (r[0] >> 24) & 0x3fu;
                 printf("  [%2u]", nw);
@@ -80,7 +85,7 @@ int main(void)
             case 4: h3_begin(wm); h3_group_show(gb, 0); h3_group_show(gm, 1); h3_commit(wm, 0); break;
             case 5: h3_group_move(ga, -100, 1050); break;
             }
-            printf("step %u split %u words %u/%u load %u\n", step, (unsigned)L.split, (unsigned)lastn[0], (unsigned)lastn[1], (unsigned)L.row_load);
+            printf("step %u split %u words %u/%u load %u cyc %u\n", step, (unsigned)L.split, (unsigned)lastn[0], (unsigned)lastn[1], (unsigned)L.row_load, (unsigned)L.row_cycles_q);
             for (ch = 0; ch < 2; ++ch)
                 for (i = 0; i < lastn[ch]; i += (last[ch][i] >> 24) & 0x3fu) {
                     uint32_t *r = &last[ch][i], k, nw = (r[0] >> 24) & 0x3fu;

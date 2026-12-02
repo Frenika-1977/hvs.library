@@ -1,12 +1,18 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* hvs.library 3 - portable core (no AmigaOS calls). The Amiga glue
  * (library.c) supplies H3Platform and serialises every call with one
  * semaphore; the host tests supply a simulated card. Public API: hvs3.h. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #ifndef H3CORE_H
 #define H3CORE_H
 #include <stdint.h>
 #include <hvs/hvs3.h>
 #include "../../core/hvs3_iface.h"     /* record formats and limits of the card */
 
+/* 3.15: pix_alloc/pix_free size with this bit = start on a 4096 boundary, size already a multiple of 4096 */
+#define H3_PIX_PAGE 0x80000000u
 typedef struct H3Platform {
     void *ctx;
     /* small objects, zero filled */
@@ -33,8 +39,15 @@ typedef struct H3Platform {
  * Measured: 8064 OK (I420 1280x720 -> 1280x150), 9344 black for a moment (+ 2 ARGB 640 full screen).
  * Limit kept below the last good value: VPU/QPU/codec share the memory bus. */
 #ifndef H3_ROW_LIMIT
-#define H3_ROW_LIMIT    7680u   /* 3.12 (19.11.2026): back to 7680 after artefacts / HDMI off with a video player at
-                                 * ~8017 under the 3.11 limit 8064 (cause not proven yet). -DH3_ROW_LIMIT=8064u = 3.11 */
+#define H3_ROW_LIMIT    8064u   /* 3.16: the last value measured good on the Pi (L6 H=150,
+                                 * 19.11); black at 9344 (L9). A measured video workload had artefacts at ~8017 with QPU
+                                 * and decoder running (cause not proven). ENV:HVS_ROW_LIMIT overrides it (4000..9300).
+                                 * 3.12-3.15: 7680 */
+#endif
+#ifndef H3_CYCLE_PCT
+#define H3_CYCLE_PCT    85u     /* 3.16: a measured workload turns HDMI off at 87-89 % of the theoretical scaler time (Amiga
+                                 * and standalone, 26-28.11) and was fine at 81 % (L5 K=4, 19.11): the real limit is
+                                 * between, not measured yet. ENV:HVS_CYCLE_PCT overrides it (50..150) */
 #endif
 
 typedef struct H3Attr {          /* staged (nxt) or published (cur) state */
@@ -59,6 +72,7 @@ struct HVSBuffer {
     uint32_t in_list, drop_gen;  /* in the last published list / generation that dropped it */
     uint32_t user;
     uint32_t cpitch, uoff, voff, csc;   /* 3.6 I420: chroma pitch, U/V offsets in pixels, 0 BT.601 1 BT.709 */
+    uint32_t alloc;                     /* 3.15: bytes asked to pix_alloc (bit 31 = page aligned), given back to pix_free */
 };
 struct HVSPlane {
     struct HVSPlane *next;
@@ -78,6 +92,7 @@ struct HVSSession {
     struct H3Lib *lib;
     uint32_t channel, depth, dirty, last_error, last_gen, user;
     uint32_t system;             /* 3.8: the window manager (HVSA_SystemSession) */
+    uint32_t failed;             /* 3.17: the last outermost commit was refused; its transaction is still open */
     char name[32];
     struct HVSBuffer *buffers;
     struct HVSGroup *groups;
@@ -104,6 +119,14 @@ typedef struct H3Lib {
     /* 3.9: rows covered by each record of the last composition, with its load */
     uint32_t ld_n, ld_y0[H3_CHANNELS * H3_MAX_RECORDS], ld_y1[H3_CHANNELS * H3_MAX_RECORDS], ld_c[H3_CHANNELS * H3_MAX_RECORDS];
     uint32_t row_load, row_limit;         /* load of the last composition; limit (0 = no check) */
+    /* 3.15: scaler work per screen row as Linux vc4 counts it (vc4_plane_calc_load:
+     * 2 screen pixels per HVS cycle for a scaled plane, 4 unscaled; I420 = 3 planes), in QUARTER cycles:
+     * unity record = dw, scaled = 2*dw, I420 = 3*dw (Linux: 6, hardware test L8 K=3 supported 3); base = Workbench (scaled, 2*ow) + pointer (2*64).
+     * Limit = 4 * core_hz * period / vtotal * pct / 100, vtotal ~ oh + oh/24 (1080 -> 1125). core_hz 0 = unknown:
+     * measured but not checked. */
+    uint32_t ld_q[H3_CHANNELS * H3_MAX_RECORDS];
+    uint32_t row_cycles_q, cyc_limit_q;   /* last composition; limit used (0 = no check) */
+    uint32_t core_hz, cyc_pct;            /* set by the platform (library.c: mailbox, ENV:HVS_CYCLE_PCT) */
     /* 3.11: scene measure of a session (HVSA_RowLoad / HVSA_SceneError on a session) kept until something changes */
     uint32_t mods;                        /* +1 at every change of any session (staged or published) */
     uint32_t ms_mods, ms_w, ms_h, ms_load, ms_err, ms_valid;

@@ -1,5 +1,9 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* Host tests of the hvs.library 3 core against a simulated card that uses the
  * real card validation (hvs3_core.c) and a simulated HVS clock. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,7 +37,9 @@ static void *s_alloc(void *c, uint32_t n) { (void)c; return calloc(1, n); }
 static void s_free(void *c, void *p) { (void)c; free(p); }
 static void *s_pix_alloc(void *c, uint32_t n, uint32_t *bus)
 {
-    void *p = calloc(1, n); (void)c;
+    void *p; (void)c;
+    n &= ~H3_PIX_PAGE;                                         /* 3.15: page aligned (the host does not align) */
+    p = calloc(1, n);
     if (!p || npix == NBUF) return 0;
     for (;;) {                                                  /* reuse addresses after ~1 GB, never a live block */
         uint32_t j, clash = 0;
@@ -650,6 +656,114 @@ static void test_rowload(void)
     puts("rowload: done");
 }
 
+/* 3.15: scaler work per row as Linux vc4 counts it (quarter cycles), measured complex scene */
+static void test_rowcycles(void)
+{
+    uint32_t e, v = 0, hz0 = L.core_hz, pct0 = L.cyc_pct, per0 = L.period_us;
+    HVSSession *o = h3_open_session(&L, TAGS({ HVSA_Channel, HVS_CHANNEL_OVERLAY }), &e);
+    HVSBuffer *lay[5], *ov = h3_create_buffer(o, 1920, 1080, 0);
+    HVSGroup *g = h3_create_group(o, 0);
+    HVSPlane *pl[5], *po;
+    int i;
+    CHECK(h3_get_attr(&L, 0, HVSA_Capabilities, &v) == HVS_OK && (v & HVS_CAPF_ROWCYCLES));
+    L.core_hz = 0;
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycleLimit, &v) == HVS_OK && v == 0u);             /* clock unknown: no check */
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycles, &v) == HVS_OK && v == 2u * 1920u + 128u);  /* Workbench + pointer */
+    for (i = 0; i < 5; ++i) lay[i] = h3_create_buffer(o, 427, 240, 0);
+    CHECK(h3_begin(o) == HVS_OK);
+    for (i = 0; i < 3; ++i) pl[i] = h3_create_plane(g, lay[i], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));
+    po = h3_create_plane(g, ov, 0);                                                      /* overlay 1:1 */
+    CHECK(h3_commit(o, 0) == HVS_OK);
+    /* 3840 + 128 + 3 x 3840 + 1920 = 17408 quarter cycles = 4352 cycles */
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycles, &v) == HVS_OK && v == 17408u);
+    /* HVS at 400 MHz, 60 Hz, 1125 lines: 4 x 400e6 x 16683e-6 / 1125 = 23726 */
+    L.core_hz = 400000000u; L.period_us = 16683u; L.cyc_pct = 100u;
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycleLimit, &v) == HVS_OK && v == 23726u); printf("rowcycles: limit %u period %u\n", (unsigned)v, (unsigned)L.period_us);
+    pl[3] = h3_create_plane(g, lay[3], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));   /* 21248: ok */
+    CHECK(pl[3] != 0);
+    pl[4] = h3_create_plane(g, lay[4], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));   /* 25088: refused */
+    CHECK(pl[4] == 0 && o->last_error == HVS_ERR_BUDGET);
+    CHECK(h3_get_attr(&L, 0, HVSA_RowLoad, &v) == HVS_OK && v == 1920u + 4u * 427u + 1920u);   /* the old count: 5548, fine */
+    CHECK(h3_plane_show(pl[3], 0) == HVS_OK);
+    /* the same scene at 250 MHz (Pi in undervoltage): limit 14829 < 17408, every change refused until lighter */
+    L.core_hz = 250000000u;
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycleLimit, &v) == HVS_OK && v == 14829u);
+    CHECK(h3_plane_move(po, 0, 1) == HVS_ERR_BUDGET);
+    CHECK(h3_plane_show(pl[2], 0) == HVS_OK);                                            /* 13568: ok again */
+    /* ENV:HVS_CYCLE_PCT 70 at 400 MHz: 16608 */
+    L.core_hz = 400000000u; L.cyc_pct = 70u;
+    CHECK(h3_get_attr(&L, 0, HVSA_RowCycleLimit, &v) == HVS_OK && v == 16608u);
+    CHECK(h3_plane_show(pl[2], 1) == HVS_ERR_BUDGET);                                    /* 17408 > 16608 */
+    h3_close_session(o);
+    advance_frames(4);
+    L.core_hz = hz0; L.cyc_pct = pct0; L.period_us = per0;
+    puts("rowcycles: done");
+}
+
+/* 3.15: HVSA_PageAligned asks pix_alloc for whole pages */
+static void test_pagealigned(void)
+{
+    uint32_t e;
+    HVSSession *o = h3_open_session(&L, TAGS({ HVSA_Channel, HVS_CHANNEL_OVERLAY }), &e);
+    HVSBuffer *a = h3_create_buffer(o, 427, 240, TAGS({ HVSA_PageAligned, 1 })), *n = h3_create_buffer(o, 427, 240, 0);
+    CHECK(a && n);
+    if (a && n) {
+        CHECK((a->alloc & H3_PIX_PAGE) && ((a->alloc & ~H3_PIX_PAGE) & 4095u) == 0 && (a->alloc & ~H3_PIX_PAGE) >= a->bytes + 64u);
+        CHECK(n->alloc == n->bytes + 64u);
+    }
+    h3_close_session(o);
+    advance_frames(4);
+    puts("pagealigned: done");
+}
+
+/* 3.17: after a refused commit the next frame (Begin ... Commit) must publish or be refused with an error, never "OK"
+ * with the old generation (measured regression: generation stuck for 1160 commits) */
+static void test_refused_frame(void)
+{
+    uint32_t e, g0 = 0, g1 = 0, g2 = 0, hz0 = L.core_hz, pct0 = L.cyc_pct, per0 = L.period_us;
+    HVSSession *o = h3_open_session(&L, TAGS({ HVSA_Channel, HVS_CHANNEL_OVERLAY }), &e);
+    HVSBuffer *bf[6];
+    HVSGroup *g = h3_create_group(o, 0);
+    HVSPlane *pl[6];
+    int i;
+    L.core_hz = 400000000u; L.period_us = 16683u; L.cyc_pct = 85u;                /* limit 20167 */
+    for (i = 0; i < 6; ++i) bf[i] = h3_create_buffer(o, 427, 240, 0);
+    CHECK(h3_begin(o) == HVS_OK);
+    for (i = 0; i < 3; ++i) pl[i] = h3_create_plane(g, bf[i], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));
+    CHECK(h3_commit(o, &g0) == HVS_OK);                                          /* 3968 + 3 x 3840 = 15488 */
+    /* frame 2: two more full screen planes = 23168 > 20167: refused */
+    CHECK(h3_begin(o) == HVS_OK);
+    pl[3] = h3_create_plane(g, bf[3], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));
+    pl[4] = h3_create_plane(g, bf[4], TAGS({ HVSA_DestWidth, 1920 }, { HVSA_DestHeight, 1080 }));
+    e = h3_commit(o, &g1);
+    CHECK(e == HVS_ERR_BUDGET && o->depth == 1u);
+    /* frame 3, still too heavy: the game moves a plane; must be refused again, not "OK" */
+    CHECK(h3_begin(o) == HVS_OK && o->depth == 1u);
+    CHECK(h3_plane_move(pl[0], 4, 0) == HVS_OK);
+    e = h3_commit(o, &g2);
+    CHECK(e == HVS_ERR_BUDGET);
+    /* frame 4: lighter again (one plane hidden): published, new generation */
+    CHECK(h3_begin(o) == HVS_OK);
+    CHECK(h3_plane_show(pl[4], 0) == HVS_OK);
+    e = h3_commit(o, &g2);
+    CHECK(e == HVS_OK && g2 > g0 && o->depth == 0u);
+    CHECK(pl[3]->cur.visible && pl[0]->cur.x == 4);                               /* everything staged meanwhile is in */
+    /* an application retrying HVS_Commit without a new Begin: as before */
+    CHECK(h3_begin(o) == HVS_OK);
+    CHECK(h3_plane_show(pl[4], 1) == HVS_OK);
+    CHECK(h3_commit(o, 0) == HVS_ERR_BUDGET);
+    CHECK(h3_plane_show(pl[3], 0) == HVS_OK);
+    CHECK(h3_commit(o, 0) == HVS_OK && o->depth == 0u && !o->failed);
+    /* real nesting still works */
+    CHECK(h3_begin(o) == HVS_OK && h3_begin(o) == HVS_OK && o->depth == 2u);
+    CHECK(h3_commit(o, 0) == HVS_OK && o->depth == 1u && h3_commit(o, 0) == HVS_OK && o->depth == 0u);
+    h3_close_session(o);
+    advance_frames(4);
+    L.core_hz = hz0; L.cyc_pct = pct0; L.period_us = per0;
+    puts("refused frame: done");
+}
+
+#include "scene_repro.inc"
 int main(void)
 {
     lib_init();
@@ -662,6 +776,10 @@ int main(void)
     test_bands();
     test_random_bands();
     test_rowload();
+    test_rowcycles();
+    test_pagealigned();
+    test_refused_frame();
+    test_complex_scene();
     printf(fails ? "FAIL (%d)\n" : "PASS (%d failures)\n", fails);
     return fails != 0;
 }

@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* HVSClock 3 - the clock widget rewritten on hvs.library 3 (public API only).
  *   HVSClock [SECONDS n]
  * One session, one group, one plane 512x256 showing half of a 512x512 atlas

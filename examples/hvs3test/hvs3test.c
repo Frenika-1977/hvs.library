@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* HVS3Test: hardware test of hvs.library 3 (public API only).
  *   HVS3Test INFO                library, card, capabilities, display
  *   HVS3Test ERRORS              wrong calls must be refused, screen unchanged

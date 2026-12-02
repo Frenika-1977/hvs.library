@@ -1,4 +1,6 @@
-/* hvs.library 3 - public interface (17.11.2026, current: 3.13 of 20.11.2026; see Autodocs/hvs.doc).
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
+/* hvs.library 3 - public interface (17.11.2026, current: 3.17 of 28.11.2026; see Autodocs/hvs.doc).
  *
  * Planes of the VideoCore HVS for AmigaOS applications, on top of the
  * VideoCore.card HVS3 (the card is the only writer of the display list).
@@ -83,6 +85,7 @@ typedef struct HVSPlane   HVSPlane;     /* one rectangle of a buffer on screen *
 #define HVS_CAPF_DOWNSCALE    (1UL << 15)  /* 3.7: I420 planes down to 1/16 (otherwise 2/3) */
 #define HVS_CAPF_BANDS        (1UL << 16)  /* 3.8: Z bands for a window manager (HVSA_Band) */
 #define HVS_CAPF_ROWLOAD      (1UL << 17)  /* 3.9: scanout load per screen row checked at commit (HVSA_RowLoad) */
+#define HVS_CAPF_ROWCYCLES    (1UL << 18)  /* 3.15: scaler work per screen row (HVSA_RowCycles), checked if the clock is known */
 
 /* ---- Z bands (3.8, HVSA_Band), bottom to top, across both channels --------
  * The Z of a group is (band, channel, order): inside HVS_BAND_WINDOWS everything
@@ -143,6 +146,11 @@ typedef struct HVSPlane   HVSPlane;     /* one rectangle of a buffer on screen *
 #define HVSA_RowLoadLimit     (HVSA_Dummy + 14)   /* G  3.9: a commit above this is refused with HVS_ERR_BUDGET
                                                     *    (hardware: above ~9300 the HDMI goes black, test L9 19.11;
                                                     *    3.11: 8064, tested OK; 3.9/3.10: 7680) */
+#define HVSA_RowCycles        (HVSA_Dummy + 15)   /* G  3.15: scaler work of the busiest screen row, QUARTER HVS cycles, as Linux
+                                                    *    vc4 counts it: unity plane = screen width, scaled = 2 x screen width,
+                                                    *    I420 = 3 x; + Workbench (2 x display width) + pointer (128) */
+#define HVSA_RowCycleLimit    (HVSA_Dummy + 16)   /* G  3.15: quarter cycles of one row = 4 x core clock x frame / vtotal x
+                                                    *    ENV:HVS_CYCLE_PCT (default 100) / 100; 0 = clock unknown, no check */
 #define HVSA_CardName         (HVSA_Dummy + 12)   /* G  STRPTR */
 /* session */
 #define HVSA_Channel          (HVSA_Dummy + 20)   /* C G  HVS_CHANNEL_* */
@@ -195,12 +203,15 @@ typedef struct HVSPlane   HVSPlane;     /* one rectangle of a buffer on screen *
 #define HVSA_MemorySize       (HVSA_Dummy + 83)   /* C */
 #define HVSA_Palette          (HVSA_Dummy + 84)   /* C S  CLUT8: 256 ULONG 0x00RRGGBB */
 #define HVSA_Clear            (HVSA_Dummy + 85)   /* C    BOOL, zero the pixels (default TRUE) */
+#define HVSA_PageAligned      (HVSA_Dummy + 87)   /* C    BOOL (3.15): pixels start on a 4096-byte boundary and own whole
+                                                    *    4 KB pages (size rounded up), so they can be attached to an ARM
+                                                    *    module (arm.library) without exposing other memory. Default FALSE */
 #define HVSA_BusAddress       (HVSA_Dummy + 86)   /* G    VideoCore bus address of the pixels (3.4):
                                                    * for GPU producers (VPU/QPU) writing into the
                                                    * buffer; same rules as LockBuffer for timing */
 
 /* Buffer access while locked (HVS_LockBuffer).
- * COST (19.11.2026, seen in a video player): HVS_UnlockBuffer pushes the data cache of the WHOLE buffer (CacheClearE): for a
+ * COST (19.11.2026, measured video workload): HVS_UnlockBuffer pushes the data cache of the WHOLE buffer (CacheClearE): for a
  * 1 MB I420 buffer that is a large cost per call. To find the plane addresses of a buffer written by a GPU producer
  * (decoder, QPU, V3D) lock it ONCE after HVS_CreateBuffer, keep bi_Pixels / bi_BytesPerRow and HVSA_BusAddress,
  * and do not lock / unlock it in the frame loop: the 68k does not touch those pixels, so nothing must be pushed. */

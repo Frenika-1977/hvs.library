@@ -1,3 +1,5 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #ifndef CLOCK_INPUT_H
 #define CLOCK_INPUT_H
 /* Input of the HVS clock (from hvs_clock_input.h of the HVS2 clock, same

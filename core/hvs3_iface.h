@@ -1,7 +1,11 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 /* HVS3: interface between VideoCore.card (only writer of the HVS display list)
  * and its clients (hvs.library 3, test tools). SPEC-HVS3 rules C1-C10.
  * Exported by the card through vector -42: HVS3_GetInterface(version d0),
  * card base in a6. NULL = version not supported, VC6 or card not ready. */
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy was not distributed with this file, see LICENSE. */
 #ifndef HVS3_IFACE_H
 #define HVS3_IFACE_H
 #include <stdint.h>
@@ -47,7 +51,6 @@
 #define HVS3_CAP_SCALED       1u
 #define HVS3_CAP_CAPTURE      2u   /* B9: capture() through channel 2 + TXP */
 #define HVS3_CAP_YUV          4u   /* B10: I420 planes, HVS3_YUV_WORDS records */
-#define HVS3_CAP_UFLOW       16u   /* B14: underflow() reads / clears the HDMI channel status (DISPSTAT ch 1) */
 #define HVS3_CAP_TPZ          8u   /* B13: I420 down to 1/16 (TPZ below 2/3); the card may emit up to 4 words more per I420 record */
 
 /* B10 (caps & HVS3_CAP_YUV): I420 plane = 28 words, always scaled (PPF on luma and chroma, the layout of
@@ -63,9 +66,9 @@
 #define HVS3_YUV_WORDS        28u
 #define HVS3_CSC0_601         0x00f00000u   /* ITU-R BT.601, limited range (Linux SCALER_CSC*_ITR_R_601_5) */
 #define HVS3_CSC1_601         0xe73304a8u
-#define HVS3_CSC2_601         0x00066604u
+#define HVS3_CSC2_601         0x00066604u   /* 3.13: Linux vc4_regs.h today (was 0x00066204: Cr->R 408 instead of 409) */
 #define HVS3_CSC0_709         0x00f00000u   /* ITU-R BT.709, limited range (Linux SCALER_CSC*_ITR_R_709_3) */
-#define HVS3_CSC1_709         0xf27784a8u
+#define HVS3_CSC1_709         0xf27784a8u   /* 3.13: was 0xe1d4fe8d (wrong fields: picture all orange-brown, test 20.11) */
 #define HVS3_CSC2_709         0x00072e1du
 #define HVS3_LBM_FIRST        16384u   /* below: P96 plane and pointer (upstream) */
 #define HVS3_LBM_END          49152u   /* VC4 LBM, 48K words (Linux vc4_hvs) */
@@ -111,12 +114,6 @@ typedef struct HVS3CardIface {
      * HVS3_E_ARGUMENT, HVS3_E_LIMIT (no free LBM for the copy: fewer scaled app planes), HVS3_E_STATE (no
      * list, channel 2 busy, TXP absent), HVS3_E_TIMEOUT. */
     uint32_t (*capture)(void *card, uint32_t dst_bus, uint32_t pitch, uint32_t width, uint32_t height, uint32_t timeout_us);
-    /* Present when size >= 36 and caps & HVS3_CAP_UFLOW (card B14): the 6 status bits of
-     * HVS channel 1 (HDMI) from DISPSTAT bits 21:16 = Linux SCALER_DISPSTAT_*(1): bit 0 EMPTY, 1 EUFLOW
-     * (underflow: the HVS was late for a line), 2 ESLINE, 3 ESFRAME, 4 EOLN, 5 COBLOW. They stay set until
-     * cleared. clear != 0: after the read the card writes 1 to them (write 1 to clear), channel 1 only;
-     * nothing else is written. */
-    uint32_t (*underflow)(void *card, uint32_t clear);
 } HVS3CardIface;
 
 #define HVS3_DIAG_RESET   1u    /* clear counters and maxima after the copy */
