@@ -38,11 +38,14 @@ Neither hvs.library nor the proposed VideoCore.card changes contain ARM code. Th
 | Field | Result |
 |---|---|
 | Machine | Bare Raspberry Pi 3 Model B Rev 1.2; no PiStorm or A1200 in this path |
-| Kernel | Project-specific standalone Emu68 build; modified/non-official and containing project-specific ARM code. Exact version and SHA: **MISURE DA INSERIRE** |
+| Kernel | Standalone build based on Michal Schulz's Emu68 (upstream `0ba3a89`, 1.1.0-beta.1) with our own changes to run without an Amiga: a new native timer device and minimally emulated Amiga custom chips; it also contains project-specific ARM code. Image `Emu68-F3w10a-SA.img`, 4,993,056 bytes, SHA-256 `a7fe4f83106715dc718a5fcf1d268adb295080a350860ab39e064fa61a35ddc9`. |
 | Card/library | VideoCore.card B15; hvs.library 3.17 |
 | Verified installation | Card SHA-256 `2f9cf152…`; library SHA-256 `5ae47ac3…` |
-| Measured results | Throttled state, CORE clock, raw runs and final before/during/after figures: **MISURE DA INSERIRE** |
-| Limitation | This does not retest the A1200/PiStorm path. Earlier measurements did not record supply state or core clock. |
+| Power | Charged power bank, cold start. `throttled` read before and after every run: `0x00000000` every time (no undervoltage, no capping, not even in the sticky "has occurred" bits). |
+| Measured results (2 December 2026) | 3 runs. CORE clock measured 400 MHz, ARM 1.2 GHz, SoC 49–50 °C. `HVS3Test INFO`: PASS, 1920x1080 at 60.03 Hz, caps `000792df`. `HVS3Test DEMO` (600 frames, two scenes + PIP): 599/600/599 position updates, longest update 0 frames, 0 errors, PASS. `DISPSTAT` channel 1 underflow (EUFLOW) 0 before and after every run. |
+| Limitation | This does not retest the A1200/PiStorm path. We do not expect the different timer device and the minimal chip emulation to change VideoCore/HVS performance, since the card and the library talk to the VideoCore directly, but it is a different setup and the numbers are kept separate. Earlier measurements (both tables) did not record supply state or core clock. |
+
+Development setup: Raspberry Pi 3 with a bidirectional serial console (logged on a separate host during all tests) and a JTAG probe used for low-level debugging of the standalone Emu68 build.
 
 ## Features and limits
 
