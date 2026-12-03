@@ -84,6 +84,10 @@ The Linux driver was used as hardware documentation; no code was copied. Session
 
 Claude (Anthropic) and Codex (OpenAI) were used during design, implementation, testing and documentation. Results labelled as hardware measurements were produced on the listed hardware; AI tools did not perform those physical measurements.
 
+## Videos
+
+Videos of the project: [YouTube channel @frenika-1977](https://www.youtube.com/@frenika-1977)
+
 ## License
 
 Mozilla Public License 2.0. See `LICENSE`. Project source files carry the MPL-2.0 notice.
